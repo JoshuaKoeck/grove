@@ -3,7 +3,7 @@
 # signs it in to GitHub, clones the repository and starts grove in tmux; later logins open grove again.
 # Alf reads this file from the button: https://runalf.com/docs/one-click#deploy-buttons
 
-project = "grove-computer"   # the new project's suggested name
+# No project here: it goes into the project you pick on the button's page.
 
 [template]
 name = "grove"

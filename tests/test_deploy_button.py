@@ -31,7 +31,7 @@ def hook() -> str:
 def test_the_button_makes_a_computer_with_grove():
     data = button()
     assert data["template"]["name"] == "grove" and data["template"]["after"].strip()
-    assert data["project"] != "grove"  # beside a project called grove (grove's own site), two would clash
+    assert "project" not in data  # Alf leaves it out (and says so): you pick the project
     pc = data["computers"]["grove"]
     assert pc["system"] == "claude" and pc["idle"] == "never" and pc["size"] in computer.SIZES
     install = pc["install"]

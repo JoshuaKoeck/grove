@@ -148,7 +148,7 @@ No grove on this computer yet? **Deploy on Alf** makes the same computer from yo
 
 [![Deploy on Alf](https://runalf.com/deploy-button.svg)](https://runalf.com/deploy?url=https://github.com/JoshuaKoeck/grove/blob/main/computer/alf.toml)
 
-Alf shows what [`computer/alf.toml`](computer/alf.toml) sets up and what it costs a month, and asks for the repository to work on (or leave it empty). The computer, `grove`, is size m (1 GB, 1 core), always on, in a new project. Making it installs tmux, the GitHub CLI and grove, and has every login open grove. Then, in your terminal:
+Alf shows what [`computer/alf.toml`](computer/alf.toml) sets up and what it costs a month, and asks for the repository to work on (or leave it empty). The computer, `grove`, is size m (1 GB, 1 core), always on, in the project you pick (or a new one; give it a name that isn't one of your projects' already, or `alf deploy` there can't tell them apart). Making it installs tmux, the GitHub CLI and grove, and has every login open grove. Then, in your terminal:
 
 ```
 alf ssh grove
