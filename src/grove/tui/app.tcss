@@ -1,28 +1,59 @@
+/* grove — calm dark surfaces, one accent, colour only where it means something */
+
 Screen {
     background: $background;
+}
+
+.section {
+    color: $foreground 45%;
+    text-style: bold;
+}
+.muted { color: $foreground 55%; }
+.error { color: $error; }
+.title { text-style: bold; margin-bottom: 1; }
+.page-title { text-style: bold; color: $foreground; padding-right: 2; }
+.spacer { width: 1fr; }
+.sep { width: 1; margin: 0 1 0 0; }
+
+/* ---------------------------------------------------------------- buttons */
+
+Button.chip {
+    width: auto;
+    min-width: 0;
+    height: 1;
+    padding: 0 1;
+    margin-right: 1;
+    border: none;
+    background: $panel;
+    color: $foreground 85%;
+    text-style: none;
+    &:hover { background: $primary 22%; color: $foreground; }
+    &:focus { text-style: bold; background-tint: $foreground 5%; }
+    &:disabled { background: $panel 40%; color: $foreground 25%; }
+    &.primary { background: $primary 22%; color: $primary; text-style: bold; }
+    &.primary:hover { background: $primary 38%; }
+    &.success { background: $success 16%; color: $success; text-style: bold; }
+    &.success:hover { background: $success 30%; }
+    &.danger { background: $error 14%; color: $error; }
+    &.danger:hover { background: $error 28%; }
+    &.ghost { background: transparent; color: $foreground 60%; }
+    &.ghost:hover { background: $panel; color: $foreground; }
+    &.ghost:disabled { background: transparent; color: $foreground 20%; }
+    &.danger-hover:hover { background: $error 20%; color: $error; }
+    &.icon { padding: 0 1; margin-right: 0; }
+    &.wide { width: 1fr; margin: 0; }
 }
 
 /* ---------------------------------------------------------------- top bar */
 
 #topbar {
     height: 1;
-    background: $panel;
+    background: $surface;
     padding: 0 1;
 }
-#brand { text-style: bold; color: $success; margin-right: 2; }
-#repo-name { text-style: bold; }
-#bg-status { width: 1fr; content-align: right middle; padding-right: 2; }
-#topbar Button { margin-left: 1; }
-
-.section {
-    color: $text-muted;
-    text-style: bold;
-    padding: 0 1;
-    margin-top: 1;
-}
-.muted { color: $text-muted; }
-.error { color: $error; }
-.title { text-style: bold; margin-bottom: 1; }
+#brand { color: $primary; text-style: bold; padding-right: 2; }
+#repo-name { color: $foreground; text-style: bold; }
+#pills { width: 1fr; content-align: right middle; padding-right: 1; }
 
 /* ---------------------------------------------------------------- sidebar */
 
@@ -31,186 +62,263 @@ Screen {
 #sidebar {
     width: 34;
     background: $surface;
-    border-right: tall $panel;
+    padding: 1 1 1 1;
 }
 #sidebar Button.nav {
     width: 100%;
-    border: none;
-    height: 1;
     min-width: 0;
+    height: 1;
+    border: none;
     background: transparent;
+    color: $foreground 75%;
     content-align: left middle;
     text-align: left;
+    text-style: none;
     padding: 0 1;
-    margin-top: 1;
+    &:hover { background: $panel; color: $foreground; }
+    &.-current { background: $primary 16%; color: $primary; text-style: bold; }
 }
-#sidebar Button.nav.-current { background: $primary 30%; text-style: bold; }
-#sidebar Button.nav:hover { background: $primary 20%; }
+#wt-count { margin: 1 0 1 0; padding: 0 1; }
 
 #wt-list {
     height: 1fr;
     background: transparent;
+    & > ListItem {
+        padding: 0 1;
+        margin-bottom: 1;
+        background: transparent;
+        border-left: blank;
+    }
+    & > ListItem:hover { background: $panel; }
+    & > ListItem.-highlight { background: $panel; }
+    & > ListItem.-current { background: $primary 14%; border-left: outer $primary; }
 }
-#wt-list > ListItem {
-    padding: 0 1;
-    margin-bottom: 1;
-    background: transparent;
-}
-#wt-list > ListItem:hover { background: $boost; }
-#wt-list > ListItem.-current { background: $primary 25%; }
-#wt-list > ListItem.-highlight { background: $primary 15%; }
-#wt-list:focus > ListItem.-highlight { background: $primary 35%; }
+#wt-list:focus > ListItem.-highlight { background: $primary 20%; }
 
-#btn-new { width: 100%; margin: 1 1; }
+#btn-new { margin-top: 1; height: 1; }
+
+/* ---------------------------------------------------------------- shared */
+
+.input-box {
+    height: 3;
+    border: round $panel-lighten-2;
+    background: transparent;
+    padding: 0 1;
+    &:focus-within { border: round $primary 70%; }
+    .box-glyph { color: $primary; text-style: bold; padding: 0 1 0 0; }
+    Input {
+        width: 1fr;
+        height: 1;
+        border: none;
+        background: transparent;
+        padding: 0;
+        &:focus { background: transparent; }
+    }
+    Select { width: 14; margin-left: 1; }
+    Button.chip { margin-left: 1; margin-right: 0; }
+}
+
+Select > SelectCurrent { background: $panel; border: none; }
+Select:focus > SelectCurrent { background: $primary 18%; }
 
 /* ---------------------------------------------------------------- overview */
 
 #main { width: 1fr; height: 100%; }
-#overview { height: 100%; padding: 0 1; }
+#overview { height: 100%; padding: 1 2 0 2; }
 
-#ov-add {
-    height: 3;
-    padding: 1 0 0 0;
-}
-#ov-add .ov-label { padding: 0 1 0 0; color: $text-muted; }
-#ov-wt { width: 28; }
-#ov-kind { width: 12; margin-left: 1; }
-#ov-input { width: 1fr; margin-left: 1; border: none; height: 1; padding: 0 1; background: $boost; }
-#ov-input:focus { background: $primary 20%; }
-#ov-btn-add { margin-left: 1; }
+#ov-head { height: 1; margin-bottom: 1; }
+#ov-sub { width: 1fr; }
+#ov-add { margin-bottom: 1; }
+#ov-wt { width: 24; }
+#ov-kind { width: 12; }
 
 #ov-scroll { height: 1fr; }
 #ov-grid {
-    grid-gutter: 1 1;
+    grid-gutter: 1 2;
     height: auto;
-    padding: 1 0;
+    padding: 0 0 1 0;
 }
 .wt-card {
-    border: round $panel-lighten-2;
-    border-title-style: bold;
-    border-title-color: $text;
-    border-subtitle-color: $text-muted;
-    padding: 0 1;
     height: auto;
-    min-height: 7;
+    min-height: 8;
+    padding: 0 1;
+    background: transparent;
+    border: round $panel-lighten-2;
+    border-title-align: left;
+    border-subtitle-align: right;
+    &:hover { border: round $primary 80%; }
+    &.-running { border: round $warning 55%; }
+    &.-running:hover { border: round $warning; }
+    &.-failed { border: round $error 60%; }
+    &.-failed:hover { border: round $error; }
 }
-.wt-card:hover { border: round $primary; background: $boost; }
-.wt-card.-running { border: round $warning; border-subtitle-color: $warning; }
-.wt-card.-failed { border: round $error; border-subtitle-color: $error; }
 
-#ov-hint { height: auto; color: $text-muted; padding: 0 1; }
-#ov-hint:hover { color: $text; }
+#ov-hint { height: auto; padding: 0 0 1 0; }
+#ov-hint:hover, #defaults-hint:hover { color: $foreground; text-style: underline; }
 
-/* ---------------------------------------------------------------- worktree detail */
+/* ---------------------------------------------------------------- worktree */
 
 #detail { height: 100%; }
 
-#title-row { height: 1; padding: 0 1; margin-top: 1; }
-#wt-title { text-style: bold; margin-right: 2; }
+#title-row { height: 1; padding: 0 2; margin-top: 1; }
 #wt-meta { width: 1fr; }
-#agent-select { width: 22; }
-#btn-new-chat { margin-left: 1; }
+#agent-select { width: 22; margin-right: 1; }
 
-#actions { height: 1; padding: 0 1; margin: 1 0; }
-#actions Button { margin-right: 1; }
+#actions { height: 1; padding: 0 2; margin: 1 0; }
 
 #work { height: 1fr; }
 
 #queue-pane {
-    width: 48%;
-    min-width: 40;
-    padding: 0 1;
-    border-right: tall $panel;
+    width: 46%;
+    min-width: 42;
+    padding: 0 2 0 2;
 }
-#queue-title { margin-top: 0; }
-#queue { height: 1fr; background: transparent; }
-#queue > ListItem { padding: 0 0; background: transparent; }
-#queue > ListItem:hover { background: $boost; }
-#queue > ListItem.-highlight { background: $primary 20%; }
-#queue:focus > ListItem.-highlight { background: $primary 35%; }
-#queue > ListItem.-viewing { border-left: outer $accent; }
-#queue > ListItem.-failed { background: $error 12%; }
-#queue-empty { color: $text-muted; padding: 1 1; height: auto; }
+.pane-head { height: 1; margin-bottom: 1; }
+#queue-title { padding: 0; }
 
-#defaults-hint { height: auto; color: $text-muted; padding: 0 1; margin: 1 0 0 0; }
-#defaults-hint:hover { color: $text; }
+#queue {
+    height: 1fr;
+    background: transparent;
+    & > ListItem { padding: 0 1; background: transparent; border-left: blank; }
+    & > ListItem:hover { background: $panel; }
+    & > ListItem.-highlight { background: $panel; }
+    & > ListItem.-viewing { border-left: outer $primary; }
+    & > ListItem.-failed { background: $error 8%; }
+}
+#queue:focus > ListItem.-highlight { background: $primary 18%; }
+#queue-empty { color: $foreground 45%; padding: 1 1; height: auto; }
 
-#task-actions { height: 1; margin: 1 0; }
-#task-actions Button { margin-right: 1; }
+#defaults-hint { height: auto; color: $foreground 45%; padding: 0 1; margin: 1 0; }
+#add-bar { margin-bottom: 1; }
 
-#add-bar { height: 1; margin-bottom: 1; }
-#add-kind { width: 12; }
-#add-input { width: 1fr; margin: 0 1; border: none; height: 1; padding: 0 1; background: $boost; }
-#add-input:focus { background: $primary 20%; }
-#btn-expand { margin-right: 1; }
-
-#right { width: 1fr; }
+#right { width: 1fr; background: $surface; }
 #right TabPane { padding: 0; }
-.pane-bar { height: 1; padding: 0 1; }
+#right Tabs { background: $surface; }
+.pane-bar { height: 1; padding: 0 2; margin: 1 0 0 0; }
 #output-title, #diff-title { width: 1fr; }
-#log, #diff { height: 1fr; background: $surface; padding: 0 1; }
+#log, #diff {
+    height: 1fr;
+    background: $surface;
+    padding: 1 2;
+    scrollbar-background: $surface;
+    scrollbar-background-hover: $surface;
+    scrollbar-background-active: $surface;
+    scrollbar-size-vertical: 1;
+}
+
+Footer { background: $surface; }
 
 /* ---------------------------------------------------------------- dialogs */
 
 ModalScreen {
     align: center middle;
-    background: $background 60%;
+    background: $background 75%;
 }
 #dialog {
-    width: 64;
+    width: 66;
     height: auto;
     max-height: 90%;
-    padding: 1 2;
+    padding: 1 3;
     background: $surface;
-    border: thick $primary 60%;
+    border: round $panel-lighten-2;
+    & .message { margin-bottom: 1; color: $foreground 80%; }
+    & Label { margin-top: 1; color: $foreground 70%; }
+    & Label.title { margin-top: 0; color: $foreground; }
+    & Input { border: round $panel-lighten-2; background: transparent; }
+    & Input:focus { border: round $primary; background: transparent; }
+    & TextArea { height: 6; border: round $panel-lighten-2; background: transparent; }
+    & TextArea:focus { border: round $primary; }
+    & TextArea.tall { height: 14; margin-top: 1; }
+    & Select { background: transparent; }
+    & Select > SelectCurrent { border: round $panel-lighten-2; background: transparent; }
+    & Select:focus > SelectCurrent { border: round $primary; background: transparent; }
+    & Checkbox { margin-top: 1; background: transparent; border: none; }
+    & .two-col { grid-size: 2; grid-gutter: 0 2; height: auto; }
+    & .two-col Vertical { height: auto; }
+    & #preview { margin-top: 0; color: $foreground 50%; }
+    & .buttons { height: auto; margin-top: 2; align-horizontal: right; }
+    & .buttons Button { margin-left: 1; }
+    & Button {
+        min-width: 0;
+        height: 1;
+        padding: 0 3;
+        border: none;
+        background: $panel;
+        color: $foreground;
+        text-style: none;
+        &:hover { background: $panel-lighten-1; }
+        &.-primary { background: $primary 25%; color: $primary; text-style: bold; }
+        &.-primary:hover { background: $primary 40%; }
+        &.-error { background: $error 18%; color: $error; text-style: bold; }
+        &.-error:hover { background: $error 32%; }
+    }
 }
-#dialog.wide { width: 90; }
-#dialog .message { margin-bottom: 1; }
-#dialog Label { margin-top: 1; }
-#dialog Label.title { margin-top: 0; }
-#dialog TextArea { height: 6; }
-#dialog TextArea.tall { height: 14; margin-top: 1; }
-#dialog Checkbox { margin-top: 1; }
-#dialog .two-col { grid-size: 2; grid-gutter: 0 2; height: auto; }
-#dialog .two-col Vertical { height: auto; }
-#dialog #preview { margin-top: 0; }
-#dialog .buttons { height: auto; margin-top: 1; align-horizontal: right; }
-#dialog .buttons Button { margin-left: 1; }
-#dialog.agent-picker Button.agent-choice { width: 100%; margin-top: 1; }
+#dialog.wide { width: 92; }
+#dialog.agent-picker Button.agent-choice {
+    width: 100%;
+    margin-top: 1;
+    content-align: left middle;
+    text-align: left;
+    padding: 0 2;
+}
 
 /* ---------------------------------------------------------------- settings */
 
 SettingsScreen { background: $background; }
-#settings-top { height: 3; padding: 1 2 0 2; background: $panel; }
+#settings-top { height: 3; padding: 1 2 0 2; background: $surface; }
 #settings-top .title { margin: 0 3 0 0; }
 #agent-line { width: 1fr; }
-#settings-top Button { margin-left: 1; }
+#settings-top Button, #settings-body Button {
+    min-width: 0;
+    width: auto;
+    height: 1;
+    padding: 0 2;
+    margin-left: 1;
+    border: none;
+    background: $panel;
+    color: $foreground;
+    text-style: none;
+    &:hover { background: $panel-lighten-1; }
+    &.-primary { background: $primary 25%; color: $primary; text-style: bold; }
+    &.-success { background: $success 16%; color: $success; text-style: bold; }
+    &.-error { background: $error 16%; color: $error; }
+}
 #settings-body { height: 1fr; padding: 1 2; }
 #defaults-left { width: 50%; padding-right: 2; }
 #defaults-groups { height: 1fr; }
-.group-label { color: $accent; text-style: bold; margin-top: 1; }
-.defaults-list { height: auto; background: transparent; }
-.defaults-list > ListItem { padding: 0 1; background: transparent; }
-.defaults-list > ListItem:hover { background: $boost; }
-.defaults-list > ListItem.-current { background: $primary 30%; }
-#defaults-form { width: 1fr; padding: 0 2; border-left: tall $panel; }
-#defaults-form Label { margin-top: 1; }
-#defaults-form Select, #defaults-form Input { margin-top: 0; }
-#defaults-form #f-scope { width: 30; }
-#defaults-form TextArea { height: 6; }
-#defaults-form .inline { height: auto; margin-top: 1; }
-#defaults-form .inline Label { margin: 1 1 0 0; }
-#defaults-form .inline Select { width: 30; }
-#defaults-form Input.small { width: 8; }
-#defaults-form .buttons { height: auto; margin-top: 2; }
-#defaults-form .buttons Button { margin-right: 1; }
-#defaults-left .buttons { height: auto; margin-top: 1; }
-#defaults-left .buttons Button { margin-right: 1; }
-
-/* compact buttons size to their label */
-#topbar Button, #actions Button, #task-actions Button, #add-bar Button, #ov-add Button,
-.pane-bar Button, #title-row Button, #settings-top Button, #defaults-left .buttons Button {
-    width: auto;
-    min-width: 0;
-    padding: 0 1;
+.group-label { color: $primary; text-style: bold; margin-top: 1; }
+.defaults-list {
+    height: auto;
+    background: transparent;
+    & > ListItem { padding: 0 1; background: transparent; }
+    & > ListItem:hover { background: $panel; }
+    & > ListItem.-current { background: $primary 16%; }
 }
+#defaults-form {
+    width: 1fr;
+    padding: 0 3;
+    background: $surface;
+    & Label { margin-top: 1; color: $foreground 70%; }
+    & Select, & Input { margin-top: 0; }
+    & Input { background: $panel; }
+    & #f-scope { width: 30; }
+    & TextArea { height: 6; background: $panel; border: none; }
+    & .inline { height: auto; margin-top: 1; }
+    & Switch {
+        border: none;
+        padding: 0;
+        height: 1;
+        width: 6;
+        margin-right: 1;
+        background: transparent;
+        &:focus { border: none; }
+        & .switch--slider { background: $panel-lighten-1; color: $foreground 35%; }
+        &.-on .switch--slider { color: $success; }
+    }
+    & .inline Label { margin: 0 1 0 0; }
+    & Input.small { width: 8; }
+    & .buttons { height: auto; margin-top: 2; }
+    & .buttons Button { margin-left: 0; margin-right: 1; }
+}
+#defaults-left .buttons { height: auto; margin-top: 1; }
+#defaults-left .buttons Button { margin-left: 0; margin-right: 1; }

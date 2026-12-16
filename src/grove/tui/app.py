@@ -14,6 +14,7 @@ from rich.text import Text
 from textual import on, work
 from textual.app import App, ComposeResult, SuspendNotSupported
 from textual.binding import Binding
+from textual.css.query import NoMatches
 from textual.containers import Horizontal, ItemGrid, Vertical, VerticalScroll
 from textual.widgets import (
     Button,
@@ -41,7 +42,9 @@ from .screens import (
     SettingsScreen,
     TaskEditScreen,
 )
-from .widgets import TaskItem, WorktreeItem, WtCard, WtView
+from .theme import ERROR, ERROR_BG, FAINT, GROVE_THEME, MUTED, NEUTRAL_BG, PRIMARY, PRIMARY_BG, RUNNING_BG, STAR
+from .theme import RUNNING as AMBER
+from .widgets import PIN, TaskItem, WorktreeItem, WtCard, WtView, pill
 
 KIND_SHORT = [("Prompt", "prompt"), ("Shell", "shell")]
 GUI_EDITORS = {"cursor", "code", "code-insiders", "zed", "subl", "windsurf", "idea", "webstorm", "pycharm", "fleet", "mate"}
@@ -121,80 +124,92 @@ class GroveApp(App[None]):
     def compose(self) -> ComposeResult:
         agent_opts = [(a.label, a.key) for a in self.settings.agents.values()]
         with Horizontal(id="topbar"):
-            yield Label("🌳 grove", id="brand")
+            yield Label("◆ grove", id="brand")
             yield Label(self.repo.name, id="repo-name")
-            yield Static("", id="bg-status")
-            yield Button("⚙ Settings", id="btn-settings", compact=True)
-            yield Button("? Help", id="btn-help", compact=True)
+            yield Static("", id="pills")
+            yield Button("Settings", id="btn-settings", compact=True, classes="chip ghost")
+            yield Button("Help", id="btn-help", compact=True, classes="chip ghost")
         with Horizontal(id="body"):
             with Vertical(id="sidebar"):
-                yield Button("▦ Overview", id="btn-overview", classes="nav -current")
-                yield Label("WORKTREES", classes="section")
+                yield Button("◫  Overview", id="btn-overview", classes="nav -current", compact=True)
+                yield Label("WORKTREES", id="wt-count", classes="section")
                 yield ListView(id="wt-list", initial_index=None)
-                yield Button("+ New worktree", id="btn-new", variant="success")
+                yield Button("+  New worktree", id="btn-new", compact=True, classes="chip primary wide")
             with ContentSwitcher(id="main", initial="overview"):
                 with Vertical(id="overview"):
-                    with Horizontal(id="ov-add"):
-                        yield Label("Add task to", classes="ov-label")
+                    with Horizontal(id="ov-head"):
+                        yield Label("Overview", classes="page-title")
+                        yield Static("", id="ov-sub")
+                    with Horizontal(id="ov-add", classes="input-box"):
+                        yield Label("+", classes="box-glyph")
+                        yield Input(placeholder="Describe a task and press Enter", id="ov-input")
                         yield Select([], prompt="worktree", id="ov-wt", compact=True)
                         yield Select(KIND_SHORT, value="prompt", allow_blank=False, id="ov-kind", compact=True)
-                        yield Input(placeholder="Describe a task, press Enter", id="ov-input")
-                        yield Button("Add", id="ov-btn-add", variant="primary", compact=True)
+                        yield Button("Add", id="ov-btn-add", compact=True, classes="chip primary")
                     with VerticalScroll(id="ov-scroll"):
                         yield ItemGrid(id="ov-grid", min_column_width=46, stretch_height=False)
                     yield Hint("", id="ov-hint")
                 with Vertical(id="detail"):
                     with Horizontal(id="title-row"):
-                        yield Label("", id="wt-title")
+                        yield Label("", id="wt-title", classes="page-title")
                         yield Static("", id="wt-meta")
                         yield Select(agent_opts, allow_blank=False, id="agent-select", compact=True)
-                        yield Button("↺ New chat", id="btn-new-chat", compact=True,
+                        yield Button("↺ New chat", id="btn-new-chat", compact=True, classes="chip ghost",
                                      tooltip="The next prompt starts a fresh conversation")
                     with Horizontal(id="actions"):
-                        yield Button("▶ Run", id="btn-run", variant="success", compact=True)
-                        yield Button("⏸ Pause", id="btn-pause", compact=True,
+                        yield Button("▶ Run", id="btn-run", compact=True, classes="chip success")
+                        yield Button("‖ Pause", id="btn-pause", compact=True, classes="chip",
                                      tooltip="Finish the current task, then stop")
-                        yield Button("■ Stop", id="btn-stop", variant="error", compact=True,
+                        yield Button("■ Stop", id="btn-stop", compact=True, classes="chip danger",
                                      tooltip="Kill the current task now")
-                        yield Button("💬 Open chat", id="btn-chat", variant="primary", compact=True,
+                        yield Static("", classes="sep")
+                        yield Button("Open agent", id="btn-chat", compact=True, classes="chip primary",
                                      tooltip="Open the agent here, continuing the queue's conversation")
-                        yield Button("$ Shell", id="btn-shell", compact=True)
-                        yield Button("✎ Editor", id="btn-editor", compact=True)
-                        yield Button("📌 Pin", id="btn-pin", compact=True)
-                        yield Button("🗑 Remove", id="btn-remove", compact=True)
+                        yield Button("Shell", id="btn-shell", compact=True, classes="chip")
+                        yield Button("Editor", id="btn-editor", compact=True, classes="chip")
+                        yield Static("", classes="spacer")
+                        yield Button("★ Pin", id="btn-pin", compact=True, classes="chip ghost")
+                        yield Button("Remove", id="btn-remove", compact=True, classes="chip ghost danger-hover")
                     with Horizontal(id="work"):
                         with Vertical(id="queue-pane"):
-                            yield Label("QUEUE", id="queue-title", classes="section")
+                            with Horizontal(classes="pane-head"):
+                                yield Label("QUEUE", id="queue-title", classes="section")
+                                yield Static("", classes="spacer")
+                                yield Button("↑", id="t-up", compact=True, classes="chip ghost icon", tooltip="Move up")
+                                yield Button("↓", id="t-down", compact=True, classes="chip ghost icon", tooltip="Move down")
+                                yield Button("↻", id="t-retry", compact=True, classes="chip ghost icon", tooltip="Retry")
+                                yield Button("⤼", id="t-skip", compact=True, classes="chip ghost icon", tooltip="Skip")
+                                yield Button("✎", id="t-edit", compact=True, classes="chip ghost icon", tooltip="Edit")
+                                yield Button("✕", id="t-remove", compact=True, classes="chip ghost icon",
+                                             tooltip="Remove from queue")
+                                yield Button("Clear", id="t-clear", compact=True, classes="chip ghost",
+                                             tooltip="Remove finished tasks")
                             yield ListView(id="queue", initial_index=None)
-                            yield Static("No tasks yet. Add one below.", id="queue-empty")
+                            yield Static("Nothing queued yet. Describe a task below.", id="queue-empty")
                             yield Hint("", id="defaults-hint")
-                            with Horizontal(id="task-actions"):
-                                yield Button("↑", id="t-up", compact=True, tooltip="Move up")
-                                yield Button("↓", id="t-down", compact=True, tooltip="Move down")
-                                yield Button("↻ Retry", id="t-retry", compact=True)
-                                yield Button("⤼ Skip", id="t-skip", compact=True)
-                                yield Button("✎ Edit", id="t-edit", compact=True)
-                                yield Button("✕", id="t-remove", compact=True, tooltip="Remove from queue")
-                                yield Button("Clear", id="t-clear", compact=True, tooltip="Remove finished tasks")
-                            with Horizontal(id="add-bar"):
+                            with Horizontal(id="add-bar", classes="input-box"):
+                                yield Label("+", classes="box-glyph")
+                                yield Input(placeholder="Add a task…", id="add-input")
                                 yield Select(KIND_SHORT, value="prompt", allow_blank=False, id="add-kind", compact=True)
-                                yield Input(placeholder="Add a task, press Enter", id="add-input")
-                                yield Button("⤢", id="btn-expand", compact=True, tooltip="Write a longer task")
-                                yield Button("Add", id="btn-add", variant="primary", compact=True)
+                                yield Button("⤢", id="btn-expand", compact=True, classes="chip ghost icon",
+                                             tooltip="Write a longer task")
+                                yield Button("Add", id="btn-add", compact=True, classes="chip primary")
                         with TabbedContent(id="right", initial="tab-output"):
                             with TabPane("Output", id="tab-output"):
                                 with Horizontal(classes="pane-bar"):
                                     yield Static("", id="output-title")
-                                    yield Button("⟲ Follow running", id="btn-follow", compact=True)
+                                    yield Button("⟲ Follow running", id="btn-follow", compact=True, classes="chip ghost")
                                 yield RichLog(id="log", wrap=True, max_lines=5000, min_width=20)
                             with TabPane("Changes", id="tab-diff"):
                                 with Horizontal(classes="pane-bar"):
                                     yield Static("", id="diff-title")
-                                    yield Button("Refresh", id="btn-diff-refresh", compact=True)
+                                    yield Button("Refresh", id="btn-diff-refresh", compact=True, classes="chip ghost")
                                 yield RichLog(id="diff", wrap=False, max_lines=20000, min_width=20, auto_scroll=False)
-        yield Footer()
+        yield Footer(compact=True)
 
     def on_mount(self) -> None:
+        self.register_theme(GROVE_THEME)
+        self.theme = "grove"
         self.scan_worktrees()
         here = Path.cwd().resolve()
         self.current = next(
@@ -303,6 +318,8 @@ class GroveApp(App[None]):
             while self._tick_again:
                 self._tick_again = False
                 await self._tick()
+        except NoMatches:
+            pass  # the app is shutting down and its widgets are already gone
         finally:
             self._ticking = False
 
@@ -324,10 +341,8 @@ class GroveApp(App[None]):
         self.views = {w.path: self.build_view(w) for w in self.wts}
         if self.current not in self.views:
             self.current = self.wts[0].path if self.wts else None
-        n_running = sum(v.running for v in self.views.values())
-        self.query_one("#bg-status", Static).update(
-            Text(f"{n_running} running", style="bold yellow") if n_running else Text("")
-        )
+        self.query_one("#pills", Static).update(self.status_pills())
+        self.query_one("#wt-count", Label).update(f"WORKTREES  {len(self.wts)}")
         await self.update_sidebar()
         if self.query_one("#main", ContentSwitcher).current == "overview":
             await self.update_overview()
@@ -369,7 +384,7 @@ class GroveApp(App[None]):
             await grid.mount_all([WtCard(k) for k in keys])
             sel = self.query_one("#ov-wt", Select)
             old = sel.value
-            sel.set_options([(("📌 " if self.views[k].pinned else "") + self.views[k].name, k) for k in keys])
+            sel.set_options([((PIN + " " if self.views[k].pinned else "") + self.views[k].name, k) for k in keys])
             if old in keys:
                 sel.value = old
             elif self.current in keys:
@@ -380,16 +395,33 @@ class GroveApp(App[None]):
         running = sum(v.running for v in self.views.values())
         queued = sum(v.pending for v in self.views.values())
         failed = sum(v.failed for v in self.views.values())
-        hint = Text()
-        hint.append(f"{len(self.views)} worktrees · ", style="dim")
-        hint.append(f"{running} running", style="yellow" if running else "dim")
-        hint.append(" · ", style="dim")
-        hint.append(f"{queued} tasks queued", style="cyan" if queued else "dim")
+        sub = Text()
+        sub.append(f"{len(self.views)} worktrees", style=MUTED)
+        sub.append("  ·  ", style=FAINT)
+        sub.append(f"{running} running", style=AMBER if running else MUTED)
+        sub.append("  ·  ", style=FAINT)
+        sub.append(f"{queued} queued", style=PRIMARY if queued else MUTED)
         if failed:
-            hint.append(" · ", style="dim")
-            hint.append(f"{failed} need attention", style="bold red")
-        hint.append("   ·   " + self.defaults_summary(), style="dim")
-        self.query_one("#ov-hint", Hint).update(hint)
+            sub.append("  ·  ", style=FAINT)
+            sub.append(f"{failed} need you", style=ERROR)
+        self.query_one("#ov-sub", Static).update(sub)
+        self.query_one("#ov-hint", Hint).update(Text(self.defaults_summary(), style=MUTED))
+
+    def status_pills(self) -> Text:
+        running = sum(v.running for v in self.views.values())
+        failed = sum(v.failed for v in self.views.values())
+        queued = sum(v.pending for v in self.views.values())
+        out = Text()
+        if running:
+            out.append_text(pill(f"● {running} running", AMBER, RUNNING_BG))
+            out.append("  ")
+        if failed:
+            out.append_text(pill(f"✗ {failed} need you", ERROR, ERROR_BG))
+            out.append("  ")
+        if queued:
+            out.append_text(pill(f"{queued} queued", PRIMARY, PRIMARY_BG))
+            out.append("  ")
+        return out
 
     def defaults_summary(self) -> str:
         try:
@@ -418,14 +450,16 @@ class GroveApp(App[None]):
         if header_sig != self._header_sig:
             self._header_sig = header_sig
             title = self.query_one("#wt-title", Label)
-            title.update(("📌 " if v.pinned else "") + v.name)
+            title.update(Text.assemble((PIN + " ", STAR) if v.pinned else "", v.name))
             title.tooltip = str(path)
-            meta = Text()
-            meta.append(v.branch or "(detached)", style="cyan")
+            meta = Text("  ")
+            meta.append_text(pill("⎇ " + (v.branch or "detached"), MUTED, NEUTRAL_BG))
             if v.changed:
-                meta.append(f"  {v.changed} changed", style="yellow")
+                meta.append("  ")
+                meta.append_text(pill(f"±{v.changed} changed", AMBER, RUNNING_BG))
             if v.ahead:
-                meta.append(f"  ↑{v.ahead}", style="cyan")
+                meta.append("  ")
+                meta.append_text(pill(f"↑{v.ahead} to push", PRIMARY, PRIMARY_BG))
             self.query_one("#wt-meta", Static).update(meta)
             sel = self.query_one("#agent-select", Select)
             agent_key = st.agent if st.agent in self.settings.agents else self.settings.agent(None).key
@@ -436,17 +470,17 @@ class GroveApp(App[None]):
             has_pending = any(t.status == PENDING for t in st.tasks) or (running is not None and not alive)
             self.query_one("#btn-run", Button).disabled = alive or not has_pending
             self.query_one("#btn-pause", Button).disabled = not alive or st.paused
-            self.query_one("#btn-pause", Button).label = "⏸ Pausing…" if (alive and st.paused) else "⏸ Pause"
+            self.query_one("#btn-pause", Button).label = "‖ Pausing…" if (alive and st.paused) else "‖ Pause"
             self.query_one("#btn-stop", Button).disabled = not alive
-            self.query_one("#btn-pin", Button).label = "📌 Unpin" if v.pinned else "📌 Pin"
+            self.query_one("#btn-pin", Button).label = "★ Unpin" if v.pinned else "★ Pin"
             self.query_one("#btn-remove", Button).disabled = wt.is_main
             agent = self.settings.agents.get(st.agent) or self.settings.agent(None)
-            self.query_one("#btn-chat", Button).label = f"💬 Open {agent.label}"
+            self.query_one("#btn-chat", Button).label = f"Open {agent.label}"
             self.query_one("#btn-new-chat", Button).disabled = not st.session
 
         await self.update_queue(path, st, alive)
         self.update_log(path, st)
-        self.query_one("#defaults-hint", Hint).update(Text(self.defaults_summary(), style="dim"))
+        self.query_one("#defaults-hint", Hint).update(Text(self.defaults_summary(), style=MUTED))
 
     async def update_queue(self, path: Path, st: WtState, alive: bool) -> None:
         lv = self.query_one("#queue", ListView)
@@ -512,9 +546,9 @@ class GroveApp(App[None]):
         title = Text()
         if t:
             title.append(t.title, style="bold")
-            title.append(f"  {t.status}", style="dim")
+            title.append(f"  {t.status}", style=MUTED)
         else:
-            title.append("Nothing has run here yet", style="dim")
+            title.append("Nothing has run here yet", style=MUTED)
         self.query_one("#output-title", Static).update(title)
         self.query_one("#btn-follow", Button).display = not self.follow
         if not target:
@@ -732,7 +766,7 @@ class GroveApp(App[None]):
             return
         try:
             with self.suspend():
-                print(f"\n🌳 grove › {label}\n   {cwd}\n   Exit to come back to grove.\n", flush=True)
+                print(f"\n◆ grove › {label}\n   {cwd}\n   Exit to come back to grove.\n", flush=True)
                 try:
                     subprocess.run(argv, cwd=str(cwd))
                 except FileNotFoundError:
@@ -949,18 +983,22 @@ class GroveApp(App[None]):
         log.clear()
         self.query_one("#diff-title", Static).update(Text(f"Changes since {base}", style="bold"))
         if not text.strip():
-            log.write(Text("No changes yet.", style="dim"))
+            log.write(Text("No changes yet.", style=MUTED))
             return
+        from .theme import ACCENT, SUCCESS
+
         for line in text.splitlines():
             style = ""
             if line.startswith("+++") or line.startswith("---") or line.startswith("diff --git"):
                 style = "bold"
             elif line.startswith("+"):
-                style = "green"
+                style = SUCCESS
             elif line.startswith("-"):
-                style = "red"
+                style = ERROR
             elif line.startswith("@@"):
-                style = "cyan"
+                style = ACCENT
+            elif line.startswith("index "):
+                style = FAINT
             log.write(Text(line, style=style))
         log.scroll_home(animate=False)
 

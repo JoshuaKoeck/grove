@@ -34,6 +34,7 @@ from ..config import (
     DefaultTask,
     Settings,
 )
+from .theme import FAINT, FG, MUTED, RUNNING, SUCCESS
 
 KIND_OPTIONS = [("Prompt for the agent", "prompt"), ("Shell command", "shell")]
 
@@ -51,7 +52,7 @@ class AgentPickerScreen(ModalScreen[str | None]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog", classes="agent-picker"):
-            yield Label("Welcome to grove 🌳" if self.first_run else "Default coding agent", classes="title")
+            yield Label("Welcome to grove" if self.first_run else "Default coding agent", classes="title")
             yield Static(
                 "Which coding agent should new worktrees use?\n"
                 "You only pick this once. Change it later in Settings, "
@@ -313,11 +314,11 @@ class DefaultItem(ListItem):
     def compose(self) -> ComposeResult:
         t = self.dt
         line = Text()
-        line.append("● " if t.enabled else "○ ", style="green" if t.enabled else "dim")
-        line.append(t.name, style="" if t.enabled else "dim")
-        line.append(f"  {t.kind}" + (" · repo" if t.scope == "repo" else ""), style="dim")
+        line.append("● " if t.enabled else "○ ", style=SUCCESS if t.enabled else FAINT)
+        line.append(t.name, style=FG if t.enabled else MUTED)
+        line.append(f"  {t.kind}" + (" · repo" if t.scope == "repo" else ""), style=FAINT)
         if self.overridden:
-            line.append(" · overridden in this repo", style="yellow dim")
+            line.append(" · overridden in this repo", style=RUNNING)
         yield Static(line)
 
 
@@ -399,7 +400,7 @@ class SettingsScreen(Screen[None]):
     def _agent_line(self) -> None:
         a = self.settings.agent(None)
         line = Text()
-        line.append("Default agent: ", style="dim")
+        line.append("Default agent  ", style=MUTED)
         line.append(a.label, style="bold")
         self.query_one("#agent-line", Static).update(line)
 
@@ -582,7 +583,7 @@ class SettingsScreen(Screen[None]):
 
 class HelpScreen(ModalScreen[None]):
     TEXT = """\
-[b]Worktrees[/b] are on the left. Click one to open it. 📌 pinned ones stay on top.
+[b]Worktrees[/b] are on the left. Click one to open it. ★ pinned ones stay on top.
 Each worktree has its own branch, folder and agent chat.
 
 [b]Queue[/b]: type a task at the bottom and press Enter. Tasks run one by one in

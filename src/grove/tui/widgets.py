@@ -1,17 +1,36 @@
-"""List rows for the sidebar (worktrees) and the queue (tasks)."""
+"""Rows for the sidebar and queue, and the overview cards."""
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
 from rich.table import Table
 from rich.text import Text
+from textual.message import Message
 from textual.widgets import ListItem, Static
 
-from ..store import DONE, FAILED, PENDING, RUNNING, SKIPPED, Task
+from ..store import DONE, FAILED, PENDING, RUNNING, SKIPPED, Task, WtState
+from .theme import (
+    ERROR,
+    ERROR_BG,
+    FAINT,
+    FG,
+    MUTED,
+    NEUTRAL_BG,
+    PRIMARY,
+    PRIMARY_BG,
+    RUNNING as AMBER,
+    RUNNING_BG,
+    STAR,
+    SUCCESS,
+    SUCCESS_BG,
+    VIOLET,
+)
 
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+PIN = "★"
 
 GROUP_TAG = {
     "on_create": "setup",
@@ -34,6 +53,23 @@ def fmt_duration(secs: float | None) -> str:
     return f"{secs // 3600}h {secs % 3600 // 60:02d}m"
 
 
+def ago(ts: float | None) -> str:
+    if not ts:
+        return ""
+    secs = int(time.time() - ts)
+    if secs < 60:
+        return "just now"
+    if secs < 3600:
+        return f"{secs // 60}m ago"
+    if secs < 86400:
+        return f"{secs // 3600}h ago"
+    return f"{secs // 86400}d ago"
+
+
+def pill(text: str, fg: str, bg: str) -> Text:
+    return Text(f" {text} ", style=f"{fg} on {bg}")
+
+
 @dataclass
 class WtView:
     path: Path
@@ -54,58 +90,61 @@ class WtView:
     agent_label: str
 
 
+def status_of(v: WtView, frame: int) -> tuple[str, str, str]:
+    """(glyph, color, word) for a worktree."""
+    if v.running:
+        return SPINNER[frame % len(SPINNER)], AMBER, "running"
+    if v.failed:
+        return "✗", ERROR, "needs you"
+    if v.interrupted:
+        return "!", AMBER, "interrupted"
+    if v.paused and v.pending:
+        return "‖", MUTED, "paused"
+    if v.pending:
+        return "○", PRIMARY, f"{v.pending} queued"
+    if v.total:
+        return "✓", SUCCESS, "done"
+    return "·", FAINT, "idle"
+
+
 def sub_line(v: WtView, with_agent: bool) -> Text:
+    out = Text()
     parts: list[tuple[str, str]] = []
     if v.is_main or v.branch != v.name:
-        parts.append((v.branch or "detached HEAD", "dim"))
+        parts.append(("⎇ " + (v.branch or "detached"), MUTED))
     if with_agent:
-        parts.append((v.agent_label, "dim"))
+        parts.append((v.agent_label, MUTED))
     if v.changed:
-        parts.append((f"{v.changed} changed", "yellow dim"))
+        parts.append((f"±{v.changed}", AMBER))
     if v.ahead:
-        parts.append((f"↑{v.ahead}", "cyan dim"))
-    out = Text()
+        parts.append((f"↑{v.ahead}", PRIMARY))
     for i, (txt, style) in enumerate(parts):
         if i:
-            out.append(" · ", style="dim")
+            out.append("  ", style=FAINT)
         out.append(txt, style=style)
     return out
 
 
-def wt_text(v: WtView, frame: int, selected: bool) -> Table:
-    if v.running:
-        icon, style = SPINNER[frame % len(SPINNER)], "bold yellow"
-    elif v.failed:
-        icon, style = "✗", "bold red"
-    elif v.interrupted:
-        icon, style = "⚠", "yellow"
-    elif v.paused and v.pending:
-        icon, style = "⏸", "yellow"
-    elif v.pending:
-        icon, style = "○", "cyan"
-    elif v.total:
-        icon, style = "✓", "green"
-    else:
-        icon, style = "·", "dim"
+# ---------------------------------------------------------------- sidebar
 
+
+def wt_text(v: WtView, frame: int, selected: bool) -> Table:
+    glyph, color, _ = status_of(v, frame)
     grid = Table.grid(expand=True)
+    grid.add_column(width=2, no_wrap=True)
     grid.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
     grid.add_column(justify="right", no_wrap=True)
 
-    name = Text()
+    name = Text(v.name, style=f"bold {FG}" if selected else FG)
+    right = Text()
     if v.pinned:
-        name.append("📌 ")
-    name.append(v.name, style="bold" if selected else "")
-    counts = Text()
+        right.append(PIN, style=STAR)
     if v.total:
-        counts.append(f"{v.done}/{v.total} ", style="dim")
-    counts.append(icon, style=style)
-    grid.add_row(name, counts)
+        right.append(f" {v.done}/{v.total}", style=MUTED)
+    grid.add_row(Text(glyph, style=f"bold {color}"), name, right)
 
-    grid.add_row(sub_line(v, with_agent=True), Text(""))
-
-    if v.activity:
-        grid.add_row(Text(v.activity, style="italic dim"), Text(""))
+    detail = Text(v.activity, style=f"italic {MUTED}") if v.activity else sub_line(v, with_agent=True)
+    grid.add_row(Text(""), detail, Text(""))
     return grid
 
 
@@ -124,19 +163,24 @@ class WorktreeItem(ListItem):
         self.set_class(selected, "-current")
 
 
-def task_text(t: Task, frame: int, runner_alive: bool) -> Table:
-    if t.status == RUNNING and not runner_alive:
-        icon, style = "⚠", "yellow"
-    elif t.status == RUNNING:
-        icon, style = SPINNER[frame % len(SPINNER)], "bold yellow"
-    else:
-        icon, style = {
-            PENDING: ("○", "dim"),
-            DONE: ("✓", "green"),
-            FAILED: ("✗", "bold red"),
-            SKIPPED: ("⤼", "dim"),
-        }.get(t.status, ("?", ""))
+# ---------------------------------------------------------------- queue
 
+
+def task_glyph(t: Task, frame: int, runner_alive: bool) -> tuple[str, str]:
+    if t.status == RUNNING and not runner_alive:
+        return "!", AMBER
+    if t.status == RUNNING:
+        return SPINNER[frame % len(SPINNER)], AMBER
+    return {
+        PENDING: ("○", FAINT),
+        DONE: ("✓", SUCCESS),
+        FAILED: ("✗", ERROR),
+        SKIPPED: ("–", FAINT),
+    }.get(t.status, ("?", MUTED))
+
+
+def task_text(t: Task, frame: int, runner_alive: bool) -> Table:
+    glyph, color = task_glyph(t, frame, runner_alive)
     grid = Table.grid(expand=True, padding=(0, 1))
     grid.add_column(width=1, no_wrap=True)
     grid.add_column(ratio=1, no_wrap=True, overflow="ellipsis", min_width=12)
@@ -144,24 +188,36 @@ def task_text(t: Task, frame: int, runner_alive: bool) -> Table:
 
     title = Text()
     if t.kind == "shell":
-        title.append("$ ", style="magenta")
-    title_style = "dim strike" if t.status == SKIPPED else ("dim" if t.is_auto and t.status == PENDING else "")
-    title.append(t.title, style=title_style)
+        title.append("$ ", style=VIOLET)
+    if t.status == SKIPPED:
+        title.append(t.title, style=f"strike {FAINT}")
+    elif t.is_auto and t.status == PENDING:
+        title.append(t.title, style=MUTED)
+    elif t.status == RUNNING:
+        title.append(t.title, style=f"bold {FG}")
+    else:
+        title.append(t.title, style=FG)
 
-    meta = []
+    meta = Text()
     tag = GROUP_TAG.get(t.group, "")
     if tag:
-        meta.append(tag)
+        meta.append(tag, style=FAINT)
+    when = ""
     if t.status == RUNNING and not runner_alive:
-        meta.append("interrupted")
+        when = "interrupted"
     elif t.status in (RUNNING, DONE, FAILED):
-        meta.append(fmt_duration(t.duration))
+        when = fmt_duration(t.duration)
+    if when:
+        if tag:
+            meta.append("  ")
+        meta.append(when, style=AMBER if t.status == RUNNING else MUTED)
+    grid.add_row(Text(glyph, style=f"bold {color}"), title, meta)
+
+    note = t.note if t.status != SKIPPED else ""
     if t.status == FAILED and t.exit_code not in (None, 0):
-        meta.append(f"exit {t.exit_code}")
-    grid.add_row(Text(icon, style=style), title, Text(" · ".join(m for m in meta if m), style="dim"))
-    if t.note and t.status != SKIPPED:
-        note_style = "red" if t.status == FAILED else "dim italic"
-        grid.add_row(Text(""), Text(t.note, style=note_style), Text(""))
+        note = f"exit {t.exit_code}" + (f" · {note}" if note else "")
+    if note:
+        grid.add_row(Text(""), Text(note, style=ERROR if t.status == FAILED else f"italic {MUTED}"), Text(""))
     return grid
 
 
@@ -184,18 +240,6 @@ class TaskItem(ListItem):
 
 # ---------------------------------------------------------------- overview cards
 
-from textual.message import Message  # noqa: E402
-
-from ..store import WtState  # noqa: E402
-
-
-def _ago(ts: float | None) -> str:
-    import time
-
-    if not ts:
-        return ""
-    return fmt_duration(time.time() - ts) + " ago"
-
 
 def card_body(v: WtView, st: WtState, frame: int, alive: bool, max_next: int = 4) -> Table:
     grid = Table.grid(expand=True, padding=(0, 1))
@@ -203,47 +247,58 @@ def card_body(v: WtView, st: WtState, frame: int, alive: bool, max_next: int = 4
     grid.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
     grid.add_column(justify="right", no_wrap=True)
 
-    grid.add_row(Text(""), sub_line(v, with_agent=False), Text(v.agent_label, style="dim"))
+    def label(s: str) -> Text:
+        return Text(s, style=FAINT)
+
+    grid.add_row(Text(""), sub_line(v, with_agent=False), Text(v.agent_label, style=MUTED))
+    grid.add_row(Text(""), Text(""), Text(""))
 
     running = st.running()
     finished = [t for t in st.tasks if t.finished and t.status in (DONE, FAILED)]
     last = max(finished, key=lambda t: t.finished or 0) if finished else None
-    now_label = Text("NOW", style="bold")
+
     if running and alive:
-        title = Text(SPINNER[frame % len(SPINNER)] + " ", style="bold yellow")
-        title.append(("$ " if running.kind == "shell" else "") + running.title)
-        grid.add_row(now_label, title, Text(fmt_duration(running.duration), style="dim"))
+        title = Text(SPINNER[frame % len(SPINNER)] + " ", style=f"bold {AMBER}")
+        if running.kind == "shell":
+            title.append("$ ", style=VIOLET)
+        title.append(running.title, style=f"bold {FG}")
+        grid.add_row(label("now"), title, Text(fmt_duration(running.duration), style=AMBER))
         if v.activity and v.activity != running.title:
-            grid.add_row(Text(""), Text(v.activity, style="italic dim"), Text(""))
+            grid.add_row(Text(""), Text("  " + v.activity, style=f"italic {MUTED}"), Text(""))
     elif running:
-        grid.add_row(now_label, Text("⚠ interrupted — press Run to resume", style="yellow"), Text(""))
+        grid.add_row(label("now"), Text("! interrupted, press Run to resume", style=AMBER), Text(""))
     elif v.failed and last and last.status == FAILED:
-        grid.add_row(now_label, Text(f"✗ {last.title} failed", style="bold red"), Text(last.note, style="dim"))
+        grid.add_row(label("now"), Text(f"✗ {last.title} failed", style=f"bold {ERROR}"), Text(""))
+        if last.note:
+            grid.add_row(Text(""), Text("  " + last.note, style=ERROR), Text(""))
     elif v.paused and v.pending:
-        grid.add_row(now_label, Text("⏸ paused", style="yellow"), Text(""))
+        grid.add_row(label("now"), Text("‖ paused", style=MUTED), Text(""))
     else:
-        grid.add_row(now_label, Text("idle", style="dim"), Text(""))
+        grid.add_row(label("now"), Text("idle", style=FAINT), Text(""))
         if last:
-            mark = "✓" if last.status == DONE else "✗"
-            grid.add_row(
-                Text(""),
-                Text(f"{mark} last: {last.title}", style="dim"),
-                Text(_ago(last.finished), style="dim"),
-            )
+            mark, color = ("✓", SUCCESS) if last.status == DONE else ("✗", ERROR)
+            line = Text(f"{mark} ", style=color)
+            line.append(last.title, style=MUTED)
+            grid.add_row(Text(""), line, Text(ago(last.finished), style=FAINT))
 
     pending = [t for t in st.tasks if t.status == PENDING]
     for i, t in enumerate(pending[:max_next]):
-        label = Text("NEXT", style="bold cyan") if i == 0 else Text("")
-        title = Text("○ ", style="dim")
+        title = Text("○ ", style=FAINT)
         if t.kind == "shell":
-            title.append("$ ", style="magenta")
-        title.append(t.title, style="dim" if t.is_auto else "")
-        grid.add_row(label, title, Text(GROUP_TAG.get(t.group, ""), style="dim"))
+            title.append("$ ", style=VIOLET)
+        title.append(t.title, style=MUTED if t.is_auto else FG)
+        grid.add_row(label("next") if i == 0 else Text(""), title, Text(GROUP_TAG.get(t.group, ""), style=FAINT))
     if len(pending) > max_next:
-        grid.add_row(Text(""), Text(f"  +{len(pending) - max_next} more", style="dim"), Text(""))
+        grid.add_row(Text(""), Text(f"  +{len(pending) - max_next} more", style=FAINT), Text(""))
     if not pending:
-        grid.add_row(Text("NEXT", style="bold cyan"), Text("nothing queued", style="dim"), Text(""))
+        grid.add_row(label("next"), Text("nothing queued", style=FAINT), Text(""))
     return grid
+
+
+def status_pill(v: WtView, frame: int) -> Text:
+    glyph, color, word = status_of(v, frame)
+    bg = {AMBER: RUNNING_BG, ERROR: ERROR_BG, SUCCESS: SUCCESS_BG, PRIMARY: PRIMARY_BG}.get(color, NEUTRAL_BG)
+    return pill(f"{glyph} {word}", color, bg)
 
 
 class WtCard(Static):
@@ -260,24 +315,19 @@ class WtCard(Static):
         self._sig: object = None
 
     def show(self, v: WtView, st: WtState, frame: int, alive: bool) -> None:
-        sig = (v, st.to_json(), frame if (alive and st.running()) else 0, alive)
+        sig = (v, st.to_json(), frame if (alive and st.running()) else 0, alive, int(time.time() // 30))
         if sig == self._sig:
             return
         self._sig = sig
-        self.border_title = ("📌 " if v.pinned else "") + v.name + ("  (main checkout)" if v.is_main else "")
-        if v.running:
-            status = f"{SPINNER[frame % len(SPINNER)]} running"
-        elif v.failed:
-            status = "✗ failed"
-        elif v.paused and v.pending:
-            status = "⏸ paused"
-        elif v.pending:
-            status = f"○ {v.pending} queued"
-        elif v.total:
-            status = "✓ done"
-        else:
-            status = "empty"
-        self.border_subtitle = (f"{v.done}/{v.total} · " if v.total else "") + status
+        title = Text()
+        if v.pinned:
+            title.append(PIN + " ", style=STAR)
+        title.append(v.name, style=f"bold {FG}")
+        self.border_title = title
+        sub = status_pill(v, frame)
+        if v.total:
+            sub = Text.assemble(Text(f"{v.done}/{v.total}  ", style=MUTED), sub)
+        self.border_subtitle = sub
         self.set_class(v.running, "-running")
         self.set_class(v.failed, "-failed")
         self.update(card_body(v, st, frame, alive))
