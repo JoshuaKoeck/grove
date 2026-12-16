@@ -186,6 +186,8 @@ class Settings:
     fix_prompt: str = ""
     default_access: str = "auto"
     wait_for_done: bool = True
+    check_tools: bool = True
+    alf_ad: bool = True
     agents: dict[str, Agent] = field(default_factory=dict)
 
     def agent(self, key: str | None) -> Agent:
@@ -213,13 +215,18 @@ def agent_installed(agent: Agent) -> bool:
 
 def set_default_agent(key: str) -> None:
     """Change only the default_agent line of the user's config.toml, keeping everything else."""
+    set_setting("default_agent", key)
+
+
+def set_setting(name: str, value: str | bool) -> None:
+    """Change one top-level line of the user's config.toml (or add it), keeping everything else."""
     ensure_user_files()
     cfg = config_dir() / "config.toml"
     text = cfg.read_text(encoding="utf-8")
-    line = f'default_agent = "{key}"'
-    pattern = re.compile(r"^default_agent\s*=.*$", re.M)
+    line = f"{name} = " + (("true" if value else "false") if isinstance(value, bool) else f'"{value}"')
+    pattern = re.compile(rf"^{re.escape(name)}\s*=.*$", re.M)
     if pattern.search(text):
-        text = pattern.sub(line, text, count=1)
+        text = pattern.sub(lambda _: line, text, count=1)
     else:
         text = line + "\n" + text
     cfg.write_text(text, encoding="utf-8")
@@ -287,6 +294,8 @@ def load_settings() -> Settings:
         fix_prompt=data.get("fix_prompt", "").strip(),
         default_access=data.get("default_access", "auto") if data.get("default_access") in ACCESS else "auto",
         wait_for_done=bool(data.get("wait_for_done", True)),
+        check_tools=bool(data.get("check_tools", True)),
+        alf_ad=bool(data.get("alf_ad", True)),
         agents=agents,
     )
 

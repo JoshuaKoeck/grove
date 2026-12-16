@@ -40,6 +40,14 @@ splash = true
 # there is one. It asks GitHub's API for the latest commits; nothing else is sent.
 check_updates = true
 
+# At start, offer to install (and sign in) the tools this repo needs that aren't here: the
+# default agent's CLI, and the GitHub CLI when a default task watches CI or opens pull requests.
+# Settings → Tools lists them all any time.
+check_tools = true
+
+# The card in the bottom right about running grove on an Alf computer. Its ✕ turns this off.
+alf_ad = true
+
 # How chats, "Open agent", "Shell" and terminal editors open:
 #   "auto"     - in a terminal inside grove (ctrl+] or a click outside leaves it). They keep
 #                running while you look at something else.

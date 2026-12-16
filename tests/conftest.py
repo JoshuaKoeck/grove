@@ -37,6 +37,8 @@ def env(tmp_path, monkeypatch):
             notify = false
             splash = false
             autostart = false
+            check_tools = false
+            alf_ad = false
             [agents.fake]
             label = "Fake"
             interactive = "true"

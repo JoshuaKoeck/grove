@@ -32,7 +32,7 @@ from textual.widgets import (
     TabPane,
 )
 
-from .. import actions, alf, approvals, chats, compat, config, git, runner, term, update
+from .. import actions, alf, approvals, chats, compat, computer, config, git, runner, term, tools, update
 from ..chats import Chats
 from ..config import load_default_tasks, load_settings
 from ..store import DONE, FAILED, PENDING, RUNNING, SKIPPED, Store, WtState
@@ -53,6 +53,8 @@ from .splash import SplashScreen
 from .asks import AskCard
 from .deploy import DeployScreen, Run, mark as alf_mark, open_link
 from .terminal import TerminalView
+from .computer import AD_HEIGHT, AD_WIDTH, AlfAd, ComputerRun, ComputerScreen
+from .tools import ToolsScreen
 from .widgets import PIN, ChatRow, TaskItem, WorktreeItem, WtCard, WtView, pill
 
 KIND_SHORT = [("Prompt", "prompt"), ("Shell", "shell")]
@@ -117,6 +119,7 @@ class GroveApp(App[None]):
         self.term_current: str | None = None
         self._term_n = 0
         self._alf_after_setup: Path | None = None  # the folder to deploy once alf is set up
+        self._after_exit: dict = {}  # terminal key -> what to do when it ends (called with its exit code)
         self._chat_sig: object = None
         self.wts: list[git.Worktree] = []
         self.states: dict[Path, WtState] = {}
@@ -260,10 +263,14 @@ class GroveApp(App[None]):
                                     yield Button("Refresh", id="btn-diff-refresh", compact=True, classes="chip ghost")
                                 yield RichLog(id="diff", wrap=False, max_lines=20000, min_width=20, auto_scroll=False)
         yield Footer(compact=True)
+        yield AlfAd(id="alf-ad")
 
     def on_mount(self) -> None:
         self.register_theme(GROVE_THEME)
         self.theme = "grove"
+        tools.refresh_path()
+        self.query_one("#alf-ad").display = False
+        self._place_ad()
         self.scan_worktrees()
         here = Path.cwd().resolve()
         self.current = next(
@@ -289,6 +296,117 @@ class GroveApp(App[None]):
     def after_splash(self) -> None:
         if self.settings.needs_agent_choice:
             self.call_after_refresh(self.ask_default_agent, True)
+        else:
+            self.check_tools()
+
+    # ------------------------------------------------------------ tools
+
+    @work(thread=True, exclusive=True, group="tools")
+    def check_tools(self) -> None:
+        """At start: offer to install (or sign in) what this repo needs and doesn't have."""
+        if not self.settings.check_tools:
+            return
+        if tools.problems(self.settings, self.repo):
+            self.call_from_thread(self._offer_tools)
+
+    def _offer_tools(self, tries: int = 0) -> None:
+        if isinstance(self.screen, ModalScreen) or self.screen is not self.screen_stack[0]:
+            if tries < 60:  # after whatever's open now
+                self.set_timer(1, lambda: self._offer_tools(tries + 1))
+            return
+        self.action_tools(auto=True)
+
+    def action_tools(self, auto: bool = False) -> None:
+        self.push_screen(ToolsScreen(self.repo, self.settings, auto=auto), self._tools_chosen)
+
+    def _tools_chosen(self, result: "tuple[str, str] | str | None") -> None:
+        if result == "never":
+            config.set_setting("check_tools", False)
+            self.settings = load_settings()
+            self.notify("grove won't ask at start. Settings → Tools has them.", timeout=5)
+            return
+        if not isinstance(result, tuple):
+            return
+        key, action = result
+        tool = tools.BY_KEY[key]
+        argv = tools.install_argv(key) if action == "install" else tools.login_argv(key)
+        if not argv:
+            self.notify(f"No way to {action} {tool.label} here that grove knows: {tool.docs}", severity="warning")
+            return
+        term_key = ALF_SETUP if key == "alf" else f"tool:{key}"
+        label = f"Install {tool.label}" if action == "install" else f"Sign in · {tool.label}"
+        signs_in = action == "install" and key != "alf"  # alf's installer signs in itself
+        self._after_exit[term_key] = lambda code: self._tool_ended(key, term_key, code, signs_in)
+        self.open_interactive(argv, self.repo.root, label, term_key)
+
+    def _tool_ended(self, key: str, term_key: str, code: int | None, then_sign_in: bool) -> None:
+        tools.refresh_path()
+        if then_sign_in and not code and tools.find(key):
+            self._sign_in_after_install(key, term_key)
+        else:
+            self._back_to_tools()
+
+    @work(thread=True, group="tools-login")
+    def _sign_in_after_install(self, key: str, term_key: str) -> None:
+        if tools.signed_in(key) is True:  # credentials from before
+            self.call_from_thread(self._back_to_tools)
+            return
+        argv = tools.login_argv(key)
+        if not argv:
+            self.call_from_thread(self._back_to_tools)
+            return
+
+        def go() -> None:
+            self._after_exit[term_key] = lambda code: self._back_to_tools()
+            self.open_interactive(argv, self.repo.root, f"Sign in · {tools.BY_KEY[key].label}", term_key)
+
+        self.call_from_thread(go)
+
+    def _back_to_tools(self) -> None:
+        self.settings = load_settings()
+        if not isinstance(self.screen, ModalScreen):
+            self.action_tools()
+
+    # ------------------------------------------------------------ Alf computers
+
+    def _ad_wanted(self) -> bool:
+        return (
+            self.settings.alf_ad
+            and not os.environ.get("GROVE_ON_ALF")
+            and self.query_one("#main", ContentSwitcher).current != "term"
+            and self.size.width >= 120
+            and self.size.height >= 30
+        )
+
+    def _place_ad(self) -> None:
+        ad = self.query_one("#alf-ad")
+        ad.styles.offset = (max(0, self.size.width - AD_WIDTH - 1), max(0, self.size.height - AD_HEIGHT - 2))
+
+    def on_resize(self) -> None:
+        self._place_ad()
+
+    def action_alf_computer(self) -> None:
+        def done(result: "ComputerRun | Run | None") -> None:
+            if isinstance(result, Run):  # install alf, or sign it in: then back here
+                self._after_exit[ALF_SETUP] = lambda code: (
+                    self.action_alf_computer() if alf.cli() and not isinstance(self.screen, ModalScreen) else None
+                )
+                self.open_interactive(result.argv, result.folder, result.label, ALF_SETUP)
+            elif isinstance(result, ComputerRun):
+                argv = [sys.executable, "-m", "grove", "_computer", result.name, "--size", result.size,
+                        "--repo", str(self.repo.root)] + (["--create"] if result.create else [])
+                self.open_interactive(argv, self.repo.root, f"grove on {result.name}", f"alf-computer:{result.name}")
+
+        self.push_screen(ComputerScreen(self.repo.root), done)
+
+    def _ad_close(self) -> None:
+        config.set_setting("alf_ad", False)
+        self.settings = load_settings()
+        self.query_one("#alf-ad").display = False
+        self.notify("Hidden for good. alf_ad = true in config.toml brings it back.", timeout=5)
+
+    def _ad_more(self) -> None:
+        open_link(self, computer.DOCS)
 
     # ------------------------------------------------------------ updates
 
@@ -364,6 +482,8 @@ class GroveApp(App[None]):
                 config.set_default_agent(key)
                 self.settings = load_settings()
                 self.notify(f"New worktrees will use {self.settings.agent(key).label}", timeout=4)
+            if first_run:
+                self.check_tools()
 
         self.push_screen(AgentPickerScreen(self.settings, first_run=first_run), done)
 
@@ -467,6 +587,10 @@ class GroveApp(App[None]):
     async def _tick(self) -> None:
         self.ticks += 1
         self.frame += 1
+        ad = self.query_one("#alf-ad")
+        wanted = self._ad_wanted()
+        if ad.display != wanted:
+            ad.display = wanted
         if self.ticks % 6 == 0:
             self.scan_worktrees()
         for w in self.wts:
@@ -1061,6 +1185,9 @@ class GroveApp(App[None]):
         if event.view.key == self.term_current:
             self._term_head()
         view = event.view
+        then = self._after_exit.pop(view.key, None)
+        if then is not None:
+            then(event.code)
         if view.key.startswith("alf:") and event.code and view.session and alf.MISSING in view.session.text():
             self._offer_relaunch(view)
         if event.view.key == ALF_SETUP and self._alf_after_setup is not None:
@@ -1545,6 +1672,9 @@ class GroveApp(App[None]):
             "btn-alf": self.action_deploy,
             "btn-deploy": self.action_deploy,
             "btn-done": self.action_done_adding,
+            "ad-setup": self.action_alf_computer,
+            "ad-more": self._ad_more,
+            "ad-close": self._ad_close,
         }
         fn = handlers.get(event.button.id or "")
         if fn:

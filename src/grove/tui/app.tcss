@@ -382,3 +382,27 @@ Screen.-in-term Footer { display: none; }
 #alf-missing { display: none; color: #F2B950; margin: 1 0; }
 #hold-bar { height: 1; padding: 0 1; margin: 1 0 0 0; display: none; }
 #hold-text { width: 1fr; height: 1; }
+
+/* ---------------------------------------------------------------- tools dialog */
+
+#tool-rows { height: auto; max-height: 20; margin-bottom: 1; }
+.tool-row { height: 2; margin-bottom: 1; }
+.tool-icon { width: 4; height: 1; }
+.tool-text { width: 1fr; height: 2; }
+.tool-row Button { margin-left: 2; }
+
+/* ---------------------------------------------------------------- the Alf computers card */
+
+#alf-ad {
+    position: absolute;
+    width: 46;
+    height: 8;
+    padding: 0 1;
+    background: $panel;
+    border: round #a78bfa 60%;
+}
+#ad-head { height: 1; }
+#ad-title { width: 1fr; height: 1; }
+#ad-text { height: 3; margin-top: 1; color: $foreground 85%; }
+#ad-buttons { height: 1; }
+#pc-note { height: auto; margin: 1 0 0 0; }

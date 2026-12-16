@@ -20,7 +20,8 @@ A mouse-friendly terminal app for working with coding agents across git worktree
 - **The agent asks, you answer in grove.** When Claude Code wants to do something it may not do on its own, or asks you a multiple-choice question, it waits for you in the worktree, with the answers as buttons. Each worktree has an access level: **Ask first**, **Auto** or **Allow all**.
 - **Overview page**: one look shows what every worktree is doing now and what's next.
 - **Pin** the worktrees you care about to the top.
-- **Pick your default agent once**, the first time you open it.
+- **Pick your default agent once**, the first time you open it. If it isn't installed (or the GitHub CLI that watches CI isn't), grove offers to install it and sign it in.
+- **Always on, on an [Alf computer](https://runalf.com/computers).** Run grove on a Linux machine of your own that's kept until you delete it: your queues keep going with your laptop shut, and you open it again from anywhere.
 - Works on macOS, Linux and Windows.
 
 ![Overview](site/shots/overview.svg)
@@ -129,6 +130,30 @@ The first time, grove sets things up for you:
 
 With no browser to open (SSH, a sandbox), **Dashboard ↗** copies the link and shows it instead.
 
+## grove on an Alf computer
+
+An [Alf computer](https://runalf.com/docs/computers) is a Linux machine of your own on Alf, kept until you delete it. Run grove there and it stays up: your queues keep going with your laptop shut, and you check in from anywhere. The card in the bottom right (**Set it up**) does it:
+
+1. Makes the computer (`alf computer create <name> --size <size> --keep`), or picks the one you have by that name. It's billed by its size, for the hours it runs (see [Alf's pricing](https://runalf.com/pricing)).
+2. Copies a setup script there and runs it over `alf ssh`. It installs tmux and grove, signs the computer in to GitHub (`gh auth login`, to clone and push), and clones this repo's `origin` (GitHub over HTTPS). New commits get your GitHub name and private noreply address.
+3. Starts grove there in a tmux session called `grove`. Close the panel and it keeps running. **Open grove on it** (the same dialog) or `alf ssh <name> -t tmux attach -t grove` from any computer brings it back.
+
+grove on the computer offers to install the agent it needs, like anywhere else. Its **✕** hides the card for good (`alf_ad = false` in config.toml); it never shows on an Alf computer itself.
+
+## Tools grove uses
+
+grove runs the agents' own CLIs, the GitHub CLI (Watch CI, pull requests) and Alf's. When one this repo needs is missing (the default agent's, and `gh` when a default task watches CI) or `gh` isn't signed in, grove offers to install it when it starts. **Settings → Tools** lists them all any time. **Install** runs the tool's official installer in the terminal panel, where you see it and answer what it asks, then its own sign-in:
+
+| Tool | macOS / Linux | Windows | Then |
+| --- | --- | --- | --- |
+| Claude Code | `curl -fsSL https://claude.ai/install.sh \| bash` | `irm https://claude.ai/install.ps1 \| iex` | `claude auth login` |
+| Codex | `npm install -g @openai/codex` (into `~/.local` when npm's own folder needs sudo), or `brew install --cask codex` | `npm install -g @openai/codex` | `codex login` |
+| OpenCode | `curl -fsSL https://opencode.ai/install \| bash` | `npm install -g opencode-ai` | `opencode auth login` |
+| GitHub CLI | `brew install gh`, or GitHub's apt repository (Debian, Ubuntu) or `dnf install gh` (Fedora), with sudo | `winget install --id GitHub.cli` | `gh auth login` |
+| Alf | [Alf's installer](https://runalf.com/docs/cli) | the same, in PowerShell | `alf login` |
+
+Where there's no way grove knows, **How ↗** opens the tool's install page. grove adds the folders these installers use (`~/.local/bin`, `~/.opencode/bin`, ...) to its own PATH, so a tool works right away, before a new shell would have it.
+
 ## How the queue runs
 
 For each prompt you add, grove runs:
@@ -195,6 +220,8 @@ On Windows, shell tasks run in Git Bash, so the default tasks work as written. T
 
 - `default_access` (`auto`): a new worktree's access level. What each level means for each agent is in its `access_ask`, `access_auto` and `access_all` lines, which take the place of `{access}` in its `run` lines. A `run` line of your own without `{access}` decides for itself.
 - `wait_for_done` (on): end tasks wait for **Done adding**.
+- `check_tools` (on): at start, offer to install the tools this repo needs that aren't here.
+- `alf_ad` (on): the card about running grove on an Alf computer.
 
 Default tasks are kept in `~/.config/grove/tasks.toml` (all repos) and `.git/grove/tasks.toml` (one repo). Queue state and logs are in `.git/grove/`, so nothing is ever committed.
 
@@ -211,9 +238,13 @@ src/grove/
   update.py       is there a newer grove, and installing it (_build.py: the installed commit)
   term.py         a program on a pseudo-terminal, its screen kept by pyte (the terminal panel)
   alf.py          deploying with Alf's CLI
+  computer.py     grove on an Alf computer: making it, and the setup that runs there (grove _computer)
+  tools.py        the CLIs grove runs: found, installed, signed in
   tui/terminal.py the terminal panel widget: drawing, keys, paste, mouse, scrollback
   tui/deploy.py   the Alf logo and the deploy dialog
   tui/asks.py     the card for what the agent is waiting on you for
+  tui/tools.py    the Tools dialog
+  tui/computer.py the Alf computers card and its dialog
   runner.py       background queue runner (one detached process per worktree)
   actions.py      what the buttons do, independent of the UI
   formatters.py   readable output for Claude's stream-json

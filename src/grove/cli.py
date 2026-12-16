@@ -119,6 +119,10 @@ def main(argv: list[str] | None = None) -> int:
         from . import ci
 
         return ci.main(argv[1:])
+    if cmd == "_computer":
+        from . import computer
+
+        return computer.main(argv[1:])
     if cmd == "_approve":
         from . import approvals
 

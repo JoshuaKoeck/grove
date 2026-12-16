@@ -524,6 +524,7 @@ class SettingsScreen(Screen[None]):
             yield Label("Settings", classes="title")
             yield Static("", id="agent-line")
             yield Button("Change agent", id="change-agent", compact=True)
+            yield Button("Tools", id="tools", compact=True, tooltip="Install or sign in the tools grove runs")
             yield Button("Open config.toml", id="open-config", compact=True)
             yield Button("Close", id="close", compact=True, variant="primary")
         with Horizontal(id="settings-body"):
@@ -756,6 +757,11 @@ class SettingsScreen(Screen[None]):
 
         self.app.push_screen(AgentPickerScreen(self.settings, first_run=False), done)
 
+    @on(Button.Pressed, "#tools")
+    def _tools(self) -> None:
+        self.dismiss(None)
+        self.app.call_later(self.app.action_tools)  # type: ignore[attr-defined]
+
     @on(Button.Pressed, "#open-config")
     def _open_config(self) -> None:
         self.app.open_editor(config.config_dir() / "config.toml")  # type: ignore[attr-defined]
@@ -778,6 +784,12 @@ Drag over its text to copy it (double click: a word, triple: the line).
 [b]▟▙ alf[/b] (top bar) and [b]▟▙ Deploy[/b] (a worktree) deploy to Alf: live, as a
 candidate, or to a preview of the worktree's own. The first time, it installs
 Alf's CLI and signs you in.
+
+[b]Tools[/b] (Settings): the CLIs grove runs. Install runs each one's own installer
+in the panel, then signs it in. grove offers them at start when one is missing.
+
+[b]Always on[/b]: the card in the bottom right sets grove up on an Alf computer,
+kept until you delete it, so your queues keep going with your laptop shut.
 
 [b]↑ Update[/b] shows up top right when a newer grove is out.
 
