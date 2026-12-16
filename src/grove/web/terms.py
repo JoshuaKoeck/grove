@@ -51,6 +51,10 @@ class Term:
         if self.session is not None:  # a next step in the same terminal (install, then sign in)
             self._output(b"\r\n")
         rows, cols = self.size
+        # On an Alf computer, each login shell outside tmux starts grove (`grove _computer-start`,
+        # from ~/.bashrc) unless GROVE_START=0. grove is running already: a shell in its page starting
+        # it again would sit inside this one, and `exit` would leave only that.
+        env = {**(os.environ if env is None else env), "GROVE_START": "0"}
         try:
             self.session = Session(self.argv, self.cwd, rows, cols, env=env, on_output=self._output,
                                    on_exit=self._exited)
