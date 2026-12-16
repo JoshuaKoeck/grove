@@ -40,6 +40,7 @@ def test_the_button_makes_a_computer_with_grove():
     assert "JoshuaKoeck/grove/main/install.sh | sh" in install
     assert "_computer-start" in hook()
     assert pc["env"]["GROVE_REPO"] == "${REPO}" and "REPO" in data["template"]["inputs"]
+    assert all(len(i["label"]) <= 80 for i in data["template"]["inputs"].values())  # Alf's limit
 
 
 @pytest.mark.skipif(compat.IS_WINDOWS, reason="the computer runs bash")

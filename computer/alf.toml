@@ -24,7 +24,7 @@ The first time, grove asks which repository to work on (unless you gave one here
 """
 
 [template.inputs.REPO]
-label = "Repository to work on (an https address, or you/app on GitHub). Empty: grove asks at the first login"
+label = "Repository to work on: its address, or you/app on GitHub (empty: asked later)"
 required = false
 
 [computers.grove]
