@@ -666,6 +666,55 @@ h3 {
   font-weight: 500;
 }
 
+/* ───────────────────────────────────────── alf computer */
+
+.away {
+  padding: 120px 0 20px;
+}
+.away-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 64px;
+  align-items: center;
+}
+.away-text p:not(.kicker) {
+  margin: 18px 0 0;
+  max-width: 46ch;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.6;
+}
+.away-text h2 {
+  margin-top: 0;
+}
+.away-text a,
+.feature a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+.away-text a:hover,
+.feature a:hover {
+  text-decoration-color: var(--mint);
+}
+.away-text p.fine {
+  font-size: 14px;
+  color: var(--faint);
+}
+.away-term .rows {
+  min-height: 0;
+}
+.feature b,
+.step b {
+  color: var(--fg);
+  font-weight: 500;
+}
+.install-card .muted code {
+  font: 14px var(--mono);
+  color: var(--fg);
+}
+
 /* ───────────────────────────────────────── install */
 
 .install {
@@ -768,6 +817,10 @@ h3 {
   .flow-grid {
     grid-template-columns: 1fr;
     gap: 0;
+  }
+  .away-grid {
+    grid-template-columns: 1fr;
+    gap: 40px;
   }
   .flow-panel {
     position: sticky;

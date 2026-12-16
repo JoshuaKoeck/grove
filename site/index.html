@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>grove · your coding agents, one worktree each</title>
-  <meta name="description" content="grove is a mouse-friendly terminal app that creates git worktrees, gives each one to Claude Code, Codex or OpenCode, and works through a queue of tasks: commit, push and watching CI included.">
+  <meta name="description" content="grove is a mouse-friendly terminal app that creates git worktrees, gives each one to Claude Code, Codex or OpenCode, and works through a queue of tasks: commit, push and watching CI included. It asks you when the agent needs you, deploys to Alf, and runs on an Alf computer while you're away.">
   <meta name="theme-color" content="#08090C">
   <meta property="og:title" content="grove">
   <meta property="og:description" content="Your coding agents, one worktree each. A queue of tasks per worktree, running in the background.">
@@ -108,12 +108,12 @@
         <article class="feature" data-reveal style="--d: 0.16s">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.2 1.2L7 4.8M3.5 12l1.2 1.2L7 10.8"/><circle cx="5" cy="18" r="1.6"/></svg>
           <h3>A queue per worktree</h3>
-          <p>Tasks run one after another and continue the same conversation. Close grove and they keep going.</p>
+          <p>Tasks run one after another in one conversation. The end tasks wait until you press <b>Done adding</b>. Close grove and it all keeps going.</p>
         </article>
         <article class="feature" data-reveal style="--d: 0.24s">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/><path d="M12 8v4l2.5 2"/></svg>
           <h3>Default tasks</h3>
-          <p>Commit after every prompt. Push and watch CI when the queue is empty. Or anything else you want, on a schedule you pick.</p>
+          <p>Commit after every prompt. Push and watch CI once you're done adding. Or anything else you want, on a schedule you pick.</p>
         </article>
         <article class="feature" data-reveal style="--d: 0.32s">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5.5c0 4.4-3 7.8-7 9.5-4-1.7-7-5.1-7-9.5V6z"/><path d="M8.8 12.2l2.2 2.2 4.2-4.4"/></svg>
@@ -124,6 +124,36 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></svg>
           <h3>One look, everything</h3>
           <p>The overview shows what every worktree is doing right now, what's next, and what needs you.</p>
+        </article>
+        <article class="feature" data-reveal style="--d: 0s">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5h15a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 3.5V16h-1A1.5 1.5 0 0 1 3 14.5v-8A1.5 1.5 0 0 1 4.5 5z"/><path d="M8.8 10.6l2.1 2.1 4.3-4.3"/></svg>
+          <h3>It asks, you answer</h3>
+          <p>When Claude Code wants to do something it may not, or asks you to pick, the queue waits and a card shows up in grove. Allow it once or always, or tell it what to do instead.</p>
+        </article>
+        <article class="feature" data-reveal style="--d: 0.08s">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+          <h3>Access per worktree</h3>
+          <p><b>Ask first</b>, <b>Auto</b> or <b>Allow all</b>, right next to the agent. grove sets the matching mode in Claude Code, Codex and OpenCode.</p>
+        </article>
+        <article class="feature" data-reveal style="--d: 0.16s">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 8.5h18M9 8.5V20"/><path d="M12.5 12.5l2 1.75-2 1.75M16 16.5h2"/></svg>
+          <h3>The agent, right inside</h3>
+          <p>Open the agent, a shell or your editor in a panel inside grove. It keeps running while you look at something else.</p>
+        </article>
+        <article class="feature" data-reveal style="--d: 0s">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.4"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+          <h3>Copy, even over SSH</h3>
+          <p>Drag over text and it's copied, through your terminal, tmux or screen. Where your terminal won't take it, <b>F7</b> lets it select instead.</p>
+        </article>
+        <article class="feature" data-reveal style="--d: 0.08s">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5"/><path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+          <h3>Deploy to Alf</h3>
+          <p>One button deploys a worktree to <a href="https://runalf.com" rel="noopener">Alf</a>: live, as a candidate beside it, or as a preview with its own address. grove installs Alf the first time.</p>
+        </article>
+        <article class="feature" data-reveal style="--d: 0.16s">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>
+          <h3>Sets itself up</h3>
+          <p>Missing Claude Code, Codex, OpenCode or <code>gh</code>? grove offers to install it and sign you in. <b>↑ Update</b> shows up when there's a newer grove.</p>
         </article>
       </div>
     </section>
@@ -140,7 +170,7 @@
           <article class="step" data-step="0">
             <span class="num">01</span>
             <h3>Queue it</h3>
-            <p>Type what you want in plain words, one task per line. They line up in the worktree's queue.</p>
+            <p>Type what you want in plain words, one task per line. They line up in the worktree's queue. Press <b>Done adding</b> when that's all.</p>
           </article>
           <article class="step" data-step="1">
             <span class="num">02</span>
@@ -150,7 +180,7 @@
           <article class="step" data-step="2">
             <span class="num">03</span>
             <h3>Defaults fill the gaps</h3>
-            <p>A commit after every prompt. When the queue is empty: push, then wait for CI.</p>
+            <p>A commit after every prompt. Once you're done adding and the queue is empty: push, then wait for CI.</p>
           </article>
           <article class="step" data-step="3">
             <span class="num">04</span>
@@ -174,12 +204,40 @@
       </div>
     </section>
 
+    <!-- ───────────────────────────────── alf computer -->
+    <section class="away wrap" id="away">
+      <div class="away-grid">
+        <header class="away-text" data-reveal>
+          <p class="kicker">While you're away</p>
+          <h2>Close the laptop. grove keeps going.</h2>
+          <p>Run grove on an <a href="https://runalf.com/docs/computers" rel="noopener">Alf computer</a>: a Linux machine of your own that stays up until you delete it. The card in grove's corner sets it up. grove makes the computer, signs it in to GitHub, clones your repo and starts itself in tmux.</p>
+          <p>Check in from any computer. What you copy there still lands on your own clipboard.</p>
+          <p class="fine">Alf bills a computer by its size, for the hours it runs.</p>
+        </header>
+        <div class="term away-term" data-reveal style="--d: 0.12s" aria-hidden="true">
+          <div class="term-bar">
+            <span class="term-dots"><i></i><i></i><i></i></span>
+            <span class="term-title">grove on Alf <em>· shop</em></span>
+            <span class="pill running">running</span>
+          </div>
+          <ol class="rows">
+            <li class="row"><span class="st done"></span><span class="title"><span class="sh">$</span>alf computer create shop --keep</span><span class="tag"></span></li>
+            <li class="row"><span class="st done"></span><span class="title">install tmux, grove and gh</span><span class="tag"></span></li>
+            <li class="row"><span class="st done"></span><span class="title">sign in to GitHub</span><span class="tag"></span></li>
+            <li class="row"><span class="st done"></span><span class="title">clone shop</span><span class="tag"></span></li>
+            <li class="row running"><span class="st running"></span><span class="title">grove, in tmux</span><span class="tag">stays up</span></li>
+          </ol>
+          <div class="term-activity"><b>login-page</b> 3/5 · <b>checkout</b> waiting on CI · <b>search</b> needs you</div>
+        </div>
+      </div>
+    </section>
+
     <!-- ───────────────────────────────── install -->
     <section class="install wrap" id="install">
       <div class="install-card" data-reveal>
         <img src="assets/logo.svg" alt="" width="40" height="40">
         <h2>Install in one line.</h2>
-        <p class="muted">It needs git. uv and Python are set up for you if they're missing.</p>
+        <p class="muted">It needs git. uv and Python are set up for you if they're missing.<br>The first time, grove offers to install your agent and <code>gh</code> too.</p>
         <div class="cmd big" data-install>
           <div class="seg" role="tablist" aria-label="Your system">
             <button role="tab" data-os="unix" aria-selected="true">macOS &amp; Linux</button>
