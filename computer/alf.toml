@@ -33,6 +33,28 @@ size = "m"          # 1 GB, 1 core; more in the dashboard (Size) or with alf com
 idle = "never"      # always on: that's the point
 install = '''
 set -e
+# home: the computer's home is a fresh disk, without the system's usual files (/etc/skel).
+cp -Rn /etc/skel/. ~/ 2>/dev/null || true
+# An ssh login reads the first of these there is, and that one has to read ~/.bashrc.
+login=~/.profile
+for f in ~/.bash_profile ~/.bash_login ~/.profile; do
+  if [ -f "$f" ]; then login=$f; break; fi
+done
+grep -qs bashrc "$login" || echo '[ -n "$BASH_VERSION" ] && [ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"' >> "$login"
+cat >> ~/.bashrc <<'GROVE'
+
+# grove: each login opens grove, in tmux so it keeps running. ctrl+b d leaves it (and gives you this shell).
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="$HOME/.local/bin:$PATH" ;; esac
+if [ -z "${TMUX:-}" ] && [ "${GROVE_START:-1}" != 0 ] && [ -t 0 ]; then
+  if [ -x "$HOME/.local/bin/grove" ]; then
+    GROVE_START=0 "$HOME/.local/bin/grove" _computer-start
+  else
+    echo "grove is still being installed on this computer (or its install failed: the computer's logs in Alf say which). Log in again in a minute."
+  fi
+fi
+GROVE
+
+# what grove needs (the login above waits for it)
 sudo apt-get update -qq
 sudo apt-get install -y -qq tmux
 (type -p wget >/dev/null || (sudo apt-get update \
@@ -46,23 +68,6 @@ sudo apt-get install -y -qq tmux
   && sudo apt-get update \
   && sudo apt-get install -y gh
 curl -LsSf https://raw.githubusercontent.com/JoshuaKoeck/grove/main/install.sh | sh
-
-# home: the computer's home is a fresh disk, without the system's usual files (/etc/skel).
-cp -Rn /etc/skel/. ~/ 2>/dev/null || true
-# An ssh login reads the first of these there is, and that one has to read ~/.bashrc.
-login=~/.profile
-for f in ~/.bash_profile ~/.bash_login ~/.profile; do
-  if [ -f "$f" ]; then login=$f; break; fi
-done
-grep -qs bashrc "$login" || echo '[ -n "$BASH_VERSION" ] && [ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"' >> "$login"
-cat >> ~/.bashrc <<'GROVE'
-
-# grove: each login opens grove, in tmux so it keeps running. ctrl+b d leaves it (and gives you this shell).
-case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="$HOME/.local/bin:$PATH" ;; esac
-if [ -z "${TMUX:-}" ] && [ "${GROVE_START:-1}" != 0 ] && [ -t 0 ] && [ -x "$HOME/.local/bin/grove" ]; then
-  GROVE_START=0 "$HOME/.local/bin/grove" _computer-start
-fi
-GROVE
 '''
 
 [computers.grove.env]

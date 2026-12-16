@@ -783,7 +783,7 @@ class NativeSelectScreen(ModalScreen[None]):
     """
 
     def compose(self) -> ComposeResult:
-        yield Static("Your terminal has the mouse: select and copy with it as usual. Any key gives it back to grove.",
+        yield Static("Your terminal has the mouse: select and copy with it as usual (⌘C on a Mac). Any key gives it back to grove.",
                      id="native-bar")
 
     def on_mount(self) -> None:
@@ -814,8 +814,8 @@ Click one to open it, + for another, ⋯ to rename, start over or remove one.
 Chats, Open, Shell and deploys run in a [b]terminal panel[/b] inside grove. Every key
 goes to the program there; click outside it or press ctrl+] to come back.
 Drag over its text to copy it (double click: a word, triple: the line).
-Over SSH, and copies don't reach your clipboard? F7 hands the mouse to your
-terminal, to select and copy with it; any key gives it back.
+Over SSH, and copies don't reach your clipboard? F7 (fn+F7 on a Mac) or ⌶ Select
+hands the mouse to your terminal, to select and copy with it; any key gives it back.
 
 [b]▟▙ alf[/b] (top bar) and [b]▟▙ Deploy[/b] (a worktree) deploy to Alf: live, as a
 candidate, or to a preview of the worktree's own. The first time, it installs

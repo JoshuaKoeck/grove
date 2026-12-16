@@ -148,7 +148,7 @@ No grove on this computer yet? **Deploy on Alf** makes the same computer from yo
 
 [![Deploy on Alf](https://runalf.com/deploy-button.svg)](https://runalf.com/deploy?url=https://github.com/JoshuaKoeck/grove/blob/main/computer/alf.toml)
 
-Alf shows what [`computer/alf.toml`](computer/alf.toml) sets up and what it costs a month, and asks for the repository to work on (or leave it empty). The computer, `grove`, is size m (1 GB, 1 core), always on, in the project you pick (or a new one; give it a name that isn't one of your projects' already, or `alf deploy` there can't tell them apart). Making it installs tmux, the GitHub CLI and grove, and has every login open grove. Then, in your terminal:
+Alf shows what [`computer/alf.toml`](computer/alf.toml) sets up and what it costs a month, and asks for the repository to work on (or leave it empty). The computer, `grove`, is size m (1 GB, 1 core), always on, in the project you pick (or a new one; give it a name that isn't one of your projects' already, or `alf deploy` there can't tell them apart). Making it installs tmux, the GitHub CLI and grove, and has every login open grove (log in while it's still installing and it says so). Then, in your terminal:
 
 ```
 alf ssh grove
@@ -160,7 +160,15 @@ The first time, grove asks for the repository if the form had none, signs the co
 
 grove puts what you copy on the clipboard every way it can: your terminal's (OSC 52, which reaches the computer in front of you over SSH, through GNU screen too), tmux's (`tmux load-buffer -w`, which tmux passes on to your terminal), and the computer grove runs on (`pbcopy`, `clip`, `wl-copy`, `xclip`).
 
-Over SSH, it's up to your terminal to take it. iTerm2 asks for **Settings → General → Selection → Applications in terminal may access clipboard**; kitty, WezTerm, Ghostty, Alacritty, foot and Windows Terminal take it as they are; macOS Terminal can't. When yours doesn't, press **F7** (or **⌶ Select** above a panel): grove hands the mouse to your terminal, so you select and copy with it as usual, and any key gives it back.
+Over SSH, it's up to your terminal to take it. iTerm2 asks for **Settings → General → Selection → Applications in terminal may access clipboard**; kitty, WezTerm, Ghostty, Alacritty, foot and Windows Terminal take it as they are; macOS Terminal can't.
+
+grove can't see your clipboard from there, so the first time it copies over SSH, a card in the bottom right asks **Did that reach your clipboard?** It says what your terminal needs (when grove can tell which it is), and it stays until it's settled:
+
+- **Paste into it** (⌘V, ctrl+shift+V): if that's what grove copied, copying works, and the card goes.
+- **⌶ Select with my terminal**: grove hands the mouse to your terminal, so you select and copy with it as usual (⌘C); any key gives it back. Also **F7** (fn+F7 on a Mac keyboard), or **⌶ Select** above a panel.
+- **✓ Got it**: you know how you'll copy; it isn't asked again.
+
+Either answer sets `copy_checked = true` in config.toml; set it back to `false` to be asked again.
 
 ## Tools grove uses
 
@@ -244,6 +252,7 @@ On Windows, shell tasks run in Git Bash, so the default tasks work as written. T
 - `wait_for_done` (on): end tasks wait for **Done adding**.
 - `check_tools` (on): at start, offer to install the tools this repo needs that aren't here.
 - `alf_ad` (on): the card about running grove on an Alf computer.
+- `copy_checked` (off): over SSH, whether the copy check was answered (it isn't shown again).
 
 Default tasks are kept in `~/.config/grove/tasks.toml` (all repos) and `.git/grove/tasks.toml` (one repo). Queue state and logs are in `.git/grove/`, so nothing is ever committed.
 

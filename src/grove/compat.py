@@ -236,6 +236,53 @@ def is_remote() -> bool:
     return bool(os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY"))
 
 
+# Terminals grove can tell apart (over SSH, from TERM and iTerm2's LC_TERMINAL), and what each needs
+# for a program's copy (OSC 52) to reach your clipboard.
+TERMINALS = {
+    "iterm2": "In iTerm2: Settings → General → Selection → turn on “Applications in terminal may access clipboard”.",
+    "apple": "macOS Terminal can't take what programs copy: select with your terminal instead, then ⌘C.",
+    "kitty": "kitty takes it as it is (clipboard_control in kitty.conf, if you changed it, needs write-clipboard).",
+    "ghostty": "Ghostty takes it as it is (unless clipboard-write is off in its config).",
+    "wezterm": "WezTerm takes it as it is.",
+    "alacritty": "Alacritty takes it as it is (unless terminal.osc52 is off in its config).",
+    "foot": "foot takes it as it is.",
+    "windows-terminal": "Windows Terminal takes it as it is.",
+}
+ANY_TERMINAL = (
+    "• macOS Terminal can't: select with your terminal instead, then ⌘C.\n"
+    "• iTerm2: Settings → General → Selection → turn on “Applications in terminal may access clipboard”.\n"
+    "• Others: clipboard access (OSC 52) in their settings."
+)
+
+
+def terminal() -> str:
+    """Which terminal this is, as far as grove can tell ("" when it can't)."""
+    env = os.environ
+    program, term = env.get("TERM_PROGRAM", ""), env.get("TERM", "")
+    if env.get("LC_TERMINAL") == "iTerm2" or program == "iTerm.app":
+        return "iterm2"
+    if program == "Apple_Terminal":
+        return "apple"
+    if env.get("WT_SESSION"):
+        return "windows-terminal"
+    if "kitty" in term or env.get("KITTY_WINDOW_ID"):
+        return "kitty"
+    if "ghostty" in term or program == "ghostty":
+        return "ghostty"
+    if "wezterm" in term or program == "WezTerm":
+        return "wezterm"
+    if "alacritty" in term:
+        return "alacritty"
+    if term.startswith("foot"):
+        return "foot"
+    return ""
+
+
+def copy_steps() -> str:
+    """What this terminal needs for grove's copies to reach your clipboard."""
+    return TERMINALS.get(terminal(), ANY_TERMINAL)
+
+
 def osc52(text: str) -> str:
     """The escape that asks the terminal to put text on its clipboard (OSC 52), the one in front of
     you, even over SSH. Inside GNU screen it goes through screen's passthrough, in pieces it allows."""

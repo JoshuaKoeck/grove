@@ -123,7 +123,7 @@ def test_an_ssh_login_on_a_fresh_home_reaches_grove(tmp_path):
     fake.write_text(FAKE_GROVE)
     fake.chmod(0o755)
     install = button()["computers"]["grove"]["install"]
-    setup_home = install[install.index("# home"):]
+    setup_home = install[install.index("# home"):install.index("# what grove needs")]
     r = subprocess.run(["bash", "-c", setup_home], cwd=home, env={**os.environ, "HOME": str(home)},
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
@@ -163,6 +163,10 @@ def test_a_login_opens_grove_once(tmp_path):
 
     out = login()
     assert "grove _computer-start start=0" in out and "shell-ready" in out  # leaving grove gives the shell
+    fake.rename(home / "grove.later")
+    out = login()  # logged in before the install got to grove
+    assert "still being installed" in out and "shell-ready" in out
+    (home / "grove.later").rename(fake)
     assert "grove" not in login("export TMUX=/tmp/tmux-1000/default,1,0; ")  # in tmux already: nothing
     assert "grove" not in login("export GROVE_START=0; ")  # its own shells (a failed clone's) don't loop
 

@@ -48,6 +48,10 @@ check_tools = true
 # The card in the bottom right about running grove on an Alf computer. Its ✕ turns this off.
 alf_ad = true
 
+# Over SSH, the first copy asks whether it reached your clipboard (it's up to your terminal), and
+# stays until you answer. Answering turns this on; false asks again.
+copy_checked = false
+
 # How chats, "Open agent", "Shell" and terminal editors open:
 #   "auto"     - in a terminal inside grove (ctrl+] or a click outside leaves it). They keep
 #                running while you look at something else.

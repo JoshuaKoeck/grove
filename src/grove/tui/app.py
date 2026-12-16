@@ -57,6 +57,7 @@ from .terminal import TerminalView
 from .computer import AD_HEIGHT, AD_WIDTH, AlfAd, ComputerRun, ComputerScreen
 from .tools import ToolsScreen
 from .screens import NativeSelectScreen
+from .copycheck import CopyCheck
 from .widgets import PIN, ChatRow, TaskItem, WorktreeItem, WtCard, WtView, pill
 
 KIND_SHORT = [("Prompt", "prompt"), ("Shell", "shell")]
@@ -124,7 +125,6 @@ class GroveApp(App[None]):
         self._alf_after_setup: Path | None = None  # the folder to deploy once alf is set up
         self._after_exit: dict = {}  # terminal key -> what to do when it ends (called with its exit code)
         self._chat_restarted: set[str] = set()  # chats started afresh after "No conversation found"
-        self._told_remote_copy = False
         self._chat_sig: object = None
         self.wts: list[git.Worktree] = []
         self.states: dict[Path, WtState] = {}
@@ -196,7 +196,7 @@ class GroveApp(App[None]):
                         hint.tooltip = "Click outside or press ctrl+] to get back to grove. Scroll up for earlier output."
                         yield hint
                         yield Button("⌶ Select", id="term-select", compact=True, classes="chip ghost",
-                                     tooltip="Hand the mouse to your terminal, to select and copy with it (F7; any key "
+                                     tooltip="Hand the mouse to your terminal, to select and copy with it (F7, fn+F7 on a Mac; any key "
                                              "gives it back). For when copying doesn't reach your clipboard, as over SSH")
                         yield Button("Dashboard ↗", id="term-dashboard", compact=True, classes="chip",
                                      tooltip="The project in Alf's dashboard: promote or discard a candidate there")
@@ -272,12 +272,14 @@ class GroveApp(App[None]):
                                 yield RichLog(id="diff", wrap=False, max_lines=20000, min_width=20, auto_scroll=False)
         yield Footer(compact=True)
         yield AlfAd(id="alf-ad")
+        yield CopyCheck(id="copy-check")
 
     def on_mount(self) -> None:
         self.register_theme(GROVE_THEME)
         self.theme = "grove"
         tools.refresh_path()
         self.query_one("#alf-ad").display = False
+        self.query_one("#copy-check").display = False
         self._place_ad()
         self.scan_worktrees()
         here = Path.cwd().resolve()
@@ -384,11 +386,13 @@ class GroveApp(App[None]):
             and self.query_one("#main", ContentSwitcher).current != "term"
             and self.size.width >= 120
             and self.size.height >= 30
+            and not self.query_one("#copy-check").display
         )
 
     def _place_ad(self) -> None:
         ad = self.query_one("#alf-ad")
         ad.styles.offset = (max(0, self.size.width - AD_WIDTH - 1), max(0, self.size.height - AD_HEIGHT - 2))
+        self.query_one(CopyCheck).place()
 
     def on_resize(self) -> None:
         self._place_ad()
@@ -1329,19 +1333,33 @@ class GroveApp(App[None]):
         if self._driver is not None:
             self._driver.write(compat.osc52(text))
         threading.Thread(target=self._copy_elsewhere, args=(text,), daemon=True).start()
-        if compat.is_remote() and not self._told_remote_copy:
-            self._told_remote_copy = True
-            self.notify(
-                "Over SSH, a copy goes through your terminal. Not on your clipboard? Your terminal didn't take it "
-                "(macOS Terminal can't; iTerm2: Settings → General → Selection → let apps access the clipboard). "
-                "F7 hands the mouse to your terminal, to select and copy with it.",
-                title="Copied", timeout=12,
-            )
 
-    @staticmethod
-    def _copy_elsewhere(text: str) -> None:
+    def _copy_elsewhere(self, text: str) -> None:
         compat.tmux_copy(text)
-        compat.copy_text(text)
+        if compat.copy_text(text) or self.settings.copy_checked:
+            return
+        try:  # only the terminal could have taken it: ask, until it's settled
+            self.call_from_thread(self._check_copy, text)
+        except RuntimeError:
+            pass  # grove is closing
+
+    def _check_copy(self, text: str) -> None:
+        card = self.query_one(CopyCheck)
+        card.expect(text)
+        if not card.display:
+            card.display = True
+            self.query_one("#alf-ad").display = False
+            self.call_after_refresh(self._place_ad)
+
+    def _copy_checked(self) -> None:
+        """Answered (it works, or you'll select with your terminal): not asked again."""
+        config.set_setting("copy_checked", True)
+        self.settings = load_settings()
+        self.query_one("#copy-check").display = False
+
+    @on(CopyCheck.Works)
+    def _copy_works(self) -> None:
+        self.set_timer(1.5, self._copy_checked)
 
     def action_native_select(self) -> None:
         """Your terminal's own selection, for when grove's copy can't reach your clipboard."""
@@ -1727,6 +1745,8 @@ class GroveApp(App[None]):
             "ad-more": self._ad_more,
             "ad-close": self._ad_close,
             "term-select": self.action_native_select,
+            "cc-select": self.action_native_select,
+            "cc-ok": self._copy_checked,
         }
         fn = handlers.get(event.button.id or "")
         if fn:

@@ -406,6 +406,19 @@ Screen.-in-term Footer { display: none; }
     background: $panel;
     border: round #a78bfa 60%;
 }
+#copy-check {
+    position: absolute;
+    height: auto;
+    padding: 0 1;
+    background: $panel;
+    border: round $warning 70%;
+}
+#cc-title { height: 1; }
+#cc-text { height: auto; margin: 1 0; color: $foreground 85%; }
+#cc-paste { margin: 0 0 0 0; }
+#cc-result { height: auto; min-height: 1; }
+#cc-buttons { height: 1; margin-top: 1; }
+#cc-buttons Button { margin-right: 1; }
 #ad-head { height: 1; }
 #ad-title { width: 1fr; height: 1; }
 #ad-text { height: 3; margin-top: 1; color: $foreground 85%; }

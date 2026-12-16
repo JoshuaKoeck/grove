@@ -188,6 +188,7 @@ class Settings:
     wait_for_done: bool = True
     check_tools: bool = True
     alf_ad: bool = True
+    copy_checked: bool = False  # the copy check (over SSH) was answered: it isn't shown again
     agents: dict[str, Agent] = field(default_factory=dict)
 
     def agent(self, key: str | None) -> Agent:
@@ -296,6 +297,7 @@ def load_settings() -> Settings:
         wait_for_done=bool(data.get("wait_for_done", True)),
         check_tools=bool(data.get("check_tools", True)),
         alf_ad=bool(data.get("alf_ad", True)),
+        copy_checked=bool(data.get("copy_checked", False)),
         agents=agents,
     )
 
