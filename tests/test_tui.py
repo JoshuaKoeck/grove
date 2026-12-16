@@ -131,10 +131,16 @@ async def test_splash_shows_then_gets_out_of_the_way(env):
     cfg = env.config / "config.toml"
     text = cfg.read_text().replace("splash = false", "splash = true")
     cfg.write_text(text.replace('default_agent = "fake"', 'default_agent = ""'))
-    # the mark is drawn in 32 columns and 16 rows of half blocks
+    # the 20 x 20 pixel mark: 2 columns by 1 row per pixel, or half blocks in a small terminal
     lines = logo_text(1.0).plain.split("\n")
-    assert len(lines) == 16 and all(len(line) == 32 for line in lines)
+    assert len(lines) == 20 and all(len(line) == 40 for line in lines)
+    small = logo_text(1.0, scale=1).plain.split("\n")
+    assert len(small) == 10 and all(len(line) == 20 for line in small)
     assert logo_text(0.0).plain.strip() == ""
+    def lit(text) -> int:
+        return sum(len(span.style.split(" on ")[-1]) > 0 for span in text.spans) if text.spans else 0
+
+    assert 0 < lit(logo_text(0.5)) < lit(logo_text(1.0))  # grows, rather than popping in whole
 
     repo = git.find_repo(env.root)
     app = GroveApp(repo)

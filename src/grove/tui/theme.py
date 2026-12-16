@@ -18,6 +18,7 @@ SUCCESS = "#5BD69A"  # green
 ERROR = "#FF6B7A"  # rose
 STAR = "#F2C94C"  # pinned
 BRAND = "#5BD69A"  # the logo's mint
+BRAND_LIGHT = "#B6F2D3"  # a pixel of the logo just after it appears
 
 # tinted backgrounds for pills
 RUNNING_BG = "#2A2518"
