@@ -27,7 +27,9 @@ def env(tmp_path, monkeypatch):
     cfg.mkdir()
     agent = tmp_path / "fake_agent.py"
     agent.write_text(FAKE_AGENT)
-    py = sys.executable
+    # forward slashes: valid in a TOML string and accepted by Windows
+    py = Path(sys.executable).as_posix()
+    agent = agent.as_posix()
     (cfg / "config.toml").write_text(
         textwrap.dedent(
             f"""

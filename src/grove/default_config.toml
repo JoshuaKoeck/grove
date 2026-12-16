@@ -43,6 +43,7 @@ Find the cause and fix it. Do not disable or skip checks to make them pass.
 
 # Agents. Command templates are split like a shell would, then {prompt} is
 # replaced by the task text as a single argument (no quoting needed).
+# On Windows, write paths with forward slashes: "C:/tools/agent.exe".
 #   interactive  - opened by the "Open" button when no session exists yet
 #   resume       - opened by "Open" when the queue already started a session
 #   run          - first queued prompt in a worktree
