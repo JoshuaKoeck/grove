@@ -222,13 +222,13 @@ class _WinPty:
     def write(self, data: str) -> None:
         try:
             self.proc.write(data)
-        except (EOFError, OSError):
+        except Exception:  # EOFError, OSError, or pywinpty's WinptyError once it has ended
             pass
 
     def resize(self, rows: int, cols: int) -> None:
         try:
             self.proc.setwinsize(rows, cols)
-        except OSError:
+        except Exception:  # pywinpty's WinptyError (not an OSError) once the program has ended
             pass
 
     def wait(self) -> int:
