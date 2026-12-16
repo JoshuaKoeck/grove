@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
 from dataclasses import replace
 from pathlib import Path
 
@@ -18,13 +20,14 @@ from textual.widgets import (
     Label,
     ListItem,
     ListView,
+    RichLog,
     Select,
     Static,
     Switch,
     TextArea,
 )
 
-from .. import actions, config, git
+from .. import actions, config, git, update
 from ..config import (
     KIND_CHOICES,
     ON_FAIL_CHOICES,
@@ -34,7 +37,7 @@ from ..config import (
     DefaultTask,
     Settings,
 )
-from .theme import FAINT, FG, MUTED, RUNNING, SUCCESS
+from .theme import ERROR, FAINT, FG, MUTED, RUNNING, SUCCESS
 
 KIND_OPTIONS = [("Prompt for the agent", "prompt"), ("Shell command", "shell")]
 
@@ -182,6 +185,117 @@ class ChatScreen(ModalScreen[tuple[str, str, str] | None]):
     @on(Button.Pressed)
     def _pressed(self, event: Button.Pressed) -> None:
         self.dismiss(None if event.button.id == "cancel" else self._result(str(event.button.id)))
+
+    def key_escape(self) -> None:
+        self.dismiss(None)
+
+
+# ---------------------------------------------------------------- update
+
+
+class UpdateScreen(ModalScreen[str | None]):
+    """What's new, and installing it. Returns "restart" once it's installed (macOS, Linux), or
+    "quit" when the update waits for grove to close (Windows)."""
+
+    def __init__(self, changes: list[update.Change]) -> None:
+        super().__init__()
+        self.changes = changes
+
+    def compose(self) -> ComposeResult:
+        n = len(self.changes)
+        news = Text()
+        for c in self.changes[:8]:
+            news.append("  ·  ", style=MUTED)
+            news.append(c.title + "\n", style=FG)
+        if n > 8:
+            news.append(f"     and {n - 8} more\n", style=MUTED)
+        with Vertical(id="dialog", classes="wide update-dialog"):
+            yield Label("Update grove", classes="title")
+            yield Static(
+                f"You have {update.describe()}. "
+                + (f"{n} update{'s' if n != 1 else ''} on GitHub:" if n else "Install the newest version from GitHub."),
+                classes="muted",
+            )
+            yield Static(news, id="update-news")
+            log = RichLog(id="update-log", wrap=True, markup=False)
+            log.display = False
+            yield log
+            yield Static("", id="update-status")
+            with Horizontal(classes="buttons"):
+                yield Button("Update now", id="update-go", variant="primary")
+                yield Button("Restart grove", id="update-restart", variant="primary")
+                yield Button("Copy command", id="update-copy")
+                yield Button("Later", id="cancel")
+
+    def on_mount(self) -> None:
+        for bid in ("#update-restart", "#update-copy"):
+            self.query_one(bid, Button).display = False
+        self.query_one("#update-go", Button).focus()
+
+    def _status(self, text: str, style: str = FG) -> None:
+        self.query_one("#update-status", Static).update(Text(text, style=style))
+
+    @on(Button.Pressed, "#update-go")
+    def _go(self) -> None:
+        argv = update.install_argv()
+        if argv is None:
+            self._status(
+                "grove can't find the tool that installed it (uv) on your PATH. "
+                f"Run the install command again:\n\n  {update.install_command()}"
+            )
+            self.query_one("#update-go", Button).display = False
+            self.query_one("#update-copy", Button).display = True
+            return
+        if update.AFTER_EXIT:
+            update.update_after_exit(argv)
+            self.dismiss("quit")
+            return
+        self.query_one("#update-go", Button).disabled = True
+        self.query_one("#update-log", RichLog).display = True
+        self._status("Updating…", RUNNING)
+        self._install(argv)
+
+    @work(thread=True, exclusive=True)
+    def _install(self, argv: list[str]) -> None:
+        log = self.query_one("#update-log", RichLog)
+        try:
+            proc = subprocess.Popen(
+                argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                text=True, errors="replace", env={**os.environ, "NO_COLOR": "1"},
+            )
+        except OSError as e:
+            self.app.call_from_thread(self._done, False, str(e))
+            return
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            self.app.call_from_thread(log.write, line.rstrip())
+        self.app.call_from_thread(self._done, proc.wait() == 0, "")
+
+    def _done(self, ok: bool, error: str) -> None:
+        go = self.query_one("#update-go", Button)
+        if ok:
+            self._status("grove is updated. Restart it to use the new version.", SUCCESS)
+            go.display = False
+            restart = self.query_one("#update-restart", Button)
+            restart.display = True
+            restart.focus()
+        else:
+            self._status(error or "The update failed (see above).", ERROR)
+            go.disabled = False
+            go.label = "Try again"
+
+    @on(Button.Pressed, "#update-restart")
+    def _restart(self) -> None:
+        self.dismiss("restart")
+
+    @on(Button.Pressed, "#update-copy")
+    def _copy(self) -> None:
+        self.app.copy_to_clipboard(update.install_command())
+        self.notify("Copied the install command", timeout=2)
+
+    @on(Button.Pressed, "#cancel")
+    def _later(self) -> None:
+        self.dismiss(None)
 
     def key_escape(self) -> None:
         self.dismiss(None)
@@ -655,6 +769,8 @@ class HelpScreen(ModalScreen[None]):
 [b]Chats[/b] (top left) are plain agent sessions in the main checkout, as if you
 had started the agent yourself: /mcp, ! shell commands and the rest all work.
 Click one to open it, + for another, ⋯ to rename, start over or remove one.
+
+[b]↑ Update[/b] shows up top right when a newer grove is out.
 
 [b]Worktrees[/b] are below. Click one to open it. ★ pinned ones stay on top.
 Each worktree has its own branch, folder and agent conversation.

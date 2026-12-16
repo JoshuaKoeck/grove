@@ -36,7 +36,7 @@ curl -LsSf https://raw.githubusercontent.com/JoshuaKoeck/grove/main/install.sh |
 powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/JoshuaKoeck/grove/main/install.ps1 | iex"
 ```
 
-Both install [uv](https://docs.astral.sh/uv/) if you don't have it, then grove. uv also downloads Python if needed, so all you need beforehand is git (on Windows: [Git for Windows](https://git-scm.com/download/win), whose Git Bash runs the shell tasks). Run the same line again to update.
+Both install [uv](https://docs.astral.sh/uv/) if you don't have it, then grove. uv also downloads Python if needed, so all you need beforehand is git (on Windows: [Git for Windows](https://git-scm.com/download/win), whose Git Bash runs the shell tasks). To update, click **↑ Update** when it shows up in grove's top bar, or run `grove update` (`grove update --check` only looks). Running the same line again works too.
 
 Already have uv or pipx? `uv tool install "grove @ https://github.com/JoshuaKoeck/grove/archive/refs/heads/main.tar.gz"` or `pipx install https://github.com/JoshuaKoeck/grove/archive/refs/heads/main.tar.gz`.
 
@@ -78,6 +78,7 @@ grove add "Add rate limiting to the API"        # queue in the worktree you're i
 grove add -w login-page --shell "npm test"      # a shell task in another worktree
 grove ls                                         # every worktree and its queue
 grove config                                     # where the config files are
+grove update                                     # install the newest grove
 ```
 
 ## Chats
@@ -131,6 +132,7 @@ Toggle them by clicking their dot in Settings. Edit, add, reorder, or limit them
 - the agents: the commands for interactive use, for a first queued prompt, and for continuing one
 - where worktrees go (default `../<repo>.worktrees/<name>`), and the branch prefix
 - autostart (on by default: adding a task to an idle worktree starts it), notifications, editor
+- `check_updates` (on by default): grove asks GitHub for newer commits at most every 6 hours and shows **↑ Update** when there are some. Nothing else is sent.
 - `open_mode`: how **Open** works. `auto` uses a new tmux window inside tmux and otherwise hands this terminal to the agent until you exit. `terminal` opens a new macOS Terminal or iTerm window.
 
 On Windows, shell tasks run in Git Bash, so the default tasks work as written. **Open** hands this terminal to the agent; set `open_mode = "terminal"` to get a new console window instead. Agents installed through npm are `.cmd` shims, so grove sends them the prompt on stdin (`stdin_prompt` in config.toml), which keeps `&` and `|` in a prompt from reaching `cmd.exe`.
@@ -148,6 +150,7 @@ src/grove/
   git.py          worktree and status helpers
   store.py        per-worktree queue state (JSON + file locks)
   chats.py        the Chats list and the command that opens each chat
+  update.py       is there a newer grove, and installing it (_build.py: the installed commit)
   runner.py       background queue runner (one detached process per worktree)
   actions.py      what the buttons do, independent of the UI
   formatters.py   readable output for Claude's stream-json

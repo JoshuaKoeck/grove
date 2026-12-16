@@ -23,6 +23,10 @@ notify = true
 # Show the grove logo for a moment when it starts (any key skips it).
 splash = true
 
+# Look for a newer grove on GitHub (at most every 6 hours) and show an Update button when
+# there is one. It asks GitHub's API for the latest commits; nothing else is sent.
+check_updates = true
+
 # How "Open agent" / "Shell" open an interactive session:
 #   "auto"     - a new tmux window inside tmux, otherwise take over this terminal
 #   "suspend"  - take over this terminal; grove comes back when you exit

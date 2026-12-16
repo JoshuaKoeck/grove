@@ -151,6 +151,7 @@ class Settings:
     autostart: bool = True
     notify: bool = True
     splash: bool = True
+    check_updates: bool = True
     open_mode: str = "auto"
     editor: str = ""
     fix_prompt: str = ""
@@ -245,6 +246,7 @@ def load_settings() -> Settings:
         autostart=bool(data.get("autostart", True)),
         notify=bool(data.get("notify", True)),
         splash=bool(data.get("splash", True)),
+        check_updates=bool(data.get("check_updates", True)),
         open_mode=data.get("open_mode", "auto"),
         editor=data.get("editor", ""),
         fix_prompt=data.get("fix_prompt", "").strip(),

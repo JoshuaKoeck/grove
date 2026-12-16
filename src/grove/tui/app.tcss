@@ -264,6 +264,8 @@ ModalScreen {
 }
 #dialog.wide { width: 92; }
 #dialog.chat-dialog { width: 84; }
+#update-news { margin: 1 0; }
+#update-log { height: 8; background: $background; padding: 0 1; margin-bottom: 1; }
 #dialog.agent-picker Button.agent-choice {
     width: 100%;
     margin-top: 1;

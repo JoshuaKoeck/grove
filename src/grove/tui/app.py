@@ -30,7 +30,7 @@ from textual.widgets import (
     TabPane,
 )
 
-from .. import actions, chats, compat, config, git, runner
+from .. import actions, chats, compat, config, git, runner, update
 from ..chats import Chats
 from ..config import load_default_tasks, load_settings
 from ..store import DONE, FAILED, PENDING, RUNNING, SKIPPED, Store, WtState
@@ -43,6 +43,7 @@ from .screens import (
     RemoveWorktreeScreen,
     SettingsScreen,
     TaskEditScreen,
+    UpdateScreen,
 )
 from .theme import BRAND, ERROR, ERROR_BG, FAINT, GROVE_THEME, MUTED, NEUTRAL_BG, PRIMARY, PRIMARY_BG, RUNNING_BG, STAR
 from .theme import RUNNING as AMBER
@@ -103,6 +104,7 @@ class GroveApp(App[None]):
         self.settings = load_settings()
         self.store = Store(repo.state_root)
         self.chats = Chats(repo.state_root)
+        self.updates: list[update.Change] = []
         self._chat_sig: object = None
         self.wts: list[git.Worktree] = []
         self.states: dict[Path, WtState] = {}
@@ -133,6 +135,8 @@ class GroveApp(App[None]):
             yield Label(Text("grove", style=f"bold {BRAND}"), id="brand")
             yield Label(self.repo.name, id="repo-name")
             yield Static("", id="pills")
+            yield Button("↑ Update", id="btn-update", compact=True, classes="chip success",
+                         tooltip="A newer grove is out")
             yield Button("Settings", id="btn-settings", compact=True, classes="chip ghost")
             yield Button("Help", id="btn-help", compact=True, classes="chip ghost")
         with Horizontal(id="body"):
@@ -235,6 +239,10 @@ class GroveApp(App[None]):
         running = sum(1 for w in self.wts if self.store.runner_alive(w.path))
         if running:
             self.notify(f"{running} queue(s) already running in the background", timeout=4)
+        self.query_one("#btn-update").display = False
+        if self.settings.check_updates:
+            self.check_updates()
+            self.set_interval(update.CHECK_EVERY, self.check_updates)
         if self.settings.splash:
             self.push_screen(SplashScreen(), callback=lambda _: self.after_splash())
         else:
@@ -243,6 +251,32 @@ class GroveApp(App[None]):
     def after_splash(self) -> None:
         if self.settings.needs_agent_choice:
             self.call_after_refresh(self.ask_default_agent, True)
+
+    # ------------------------------------------------------------ updates
+
+    @work(thread=True, exclusive=True, group="update")
+    def check_updates(self) -> None:
+        changes = update.check()
+        self.call_from_thread(self.show_updates, changes or [])
+
+    def show_updates(self, changes: list[update.Change]) -> None:
+        first = bool(changes) and not self.updates
+        self.updates = changes
+        btn = self.query_one("#btn-update", Button)
+        btn.display = bool(changes)
+        n = len(changes)
+        btn.tooltip = f"{n} update{'s' if n != 1 else ''} for grove: click to see what's new"
+        if first:
+            self.notify("A newer grove is out. ↑ Update (top right) installs it.", timeout=6)
+
+    def action_update(self) -> None:
+        def done(result: str | None) -> None:
+            if result == "restart":
+                self.exit("restart")
+            elif result == "quit":
+                self.exit()
+
+        self.push_screen(UpdateScreen(self.updates), done)
 
     # ------------------------------------------------------------ default agent
 
@@ -1136,6 +1170,7 @@ class GroveApp(App[None]):
             "btn-pin": self.action_pin,
             "btn-remove": self.action_remove_worktree,
             "btn-add-chat": self.action_new_chat,
+            "btn-update": self.action_update,
         }
         fn = handlers.get(event.button.id or "")
         if fn:

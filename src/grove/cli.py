@@ -7,6 +7,7 @@ Usage:
   grove ls                          list worktrees and their queues
   grove ci-wait                     wait for GitHub Actions on HEAD (used as a task)
   grove config                      show where the config files are
+  grove update [--check]            install the newest grove (--check: only look)
 """
 
 from __future__ import annotations
@@ -114,6 +115,10 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_ls()
     if cmd == "config":
         return cmd_config()
+    if cmd == "update":
+        from . import update
+
+        return update.main(argv[1:])
 
     from .config import ConfigError, ensure_user_files, load_settings
 
@@ -125,7 +130,10 @@ def main(argv: list[str] | None = None) -> int:
         sys.exit(f"grove: config error: {e}")
     from .tui.app import GroveApp
 
-    GroveApp(repo).run()
+    if GroveApp(repo).run() == "restart":
+        from . import update
+
+        update.restart()  # the updated grove takes this process's place
     return 0
 
 
