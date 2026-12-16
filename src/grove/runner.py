@@ -183,7 +183,7 @@ def _env(repo: git.Repo, wt_path: Path, st: WtState, task: Task, agent_key: str)
         PYTHONIOENCODING="utf-8",
     )
     bindir = str(Path(sys.executable).parent)
-    env["PATH"] = bindir + os.pathsep + env.get("PATH", "")
+    env["PATH"] = os.pathsep.join(p for p in (bindir, compat.git_fix_dir(), env.get("PATH", "")) if p)
     return env
 
 

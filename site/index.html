@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en" class="no-js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>grove · your coding agents, one worktree each</title>
+  <meta name="description" content="grove is a mouse-friendly terminal app that creates git worktrees, gives each one to Claude Code, Codex or OpenCode, and works through a queue of tasks: commit, push and watching CI included.">
+  <meta name="theme-color" content="#08090C">
+  <meta property="og:title" content="grove">
+  <meta property="og:description" content="Your coding agents, one worktree each. A queue of tasks per worktree, running in the background.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script>document.documentElement.classList.remove("no-js")</script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="nav" id="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="#top" aria-label="grove, back to top">
+        <img src="assets/logo.svg" alt="" width="26" height="26">
+        <span>grove</span>
+      </a>
+      <nav aria-label="Sections">
+        <a href="#features">Features</a>
+        <a href="#flow">How it runs</a>
+        <a href="#install">Install</a>
+        <a class="gh" href="https://github.com/JoshuaKoeck/grove" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ───────────────────────────────── hero -->
+    <section class="hero" id="top">
+      <div class="grid-bg" aria-hidden="true"></div>
+      <div class="wrap hero-inner">
+        <svg class="mark" viewBox="0 0 64 64" width="72" height="72" aria-hidden="true">
+          <defs>
+            <mask id="hm0" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><rect width="64" height="64" fill="#fff"/><circle cx="16.5" cy="33" r="11.6"/><rect x="42.4" y="31.4" width="10.2" height="29.2" rx="5.1"/><circle cx="47.5" cy="30" r="12.1"/><rect x="26.9" y="27.4" width="10.2" height="33.2" rx="5.1"/><circle cx="32" cy="21" r="14.6"/></mask>
+            <mask id="hm1" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><rect width="64" height="64" fill="#fff"/><rect x="42.4" y="31.4" width="10.2" height="29.2" rx="5.1"/><circle cx="47.5" cy="30" r="12.1"/><rect x="26.9" y="27.4" width="10.2" height="33.2" rx="5.1"/><circle cx="32" cy="21" r="14.6"/></mask>
+            <mask id="hm2" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><rect width="64" height="64" fill="#fff"/><circle cx="47.5" cy="30" r="12.1"/><rect x="26.9" y="27.4" width="10.2" height="33.2" rx="5.1"/><circle cx="32" cy="21" r="14.6"/></mask>
+            <mask id="hm3" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><rect width="64" height="64" fill="#fff"/><rect x="26.9" y="27.4" width="10.2" height="33.2" rx="5.1"/><circle cx="32" cy="21" r="14.6"/></mask>
+            <mask id="hm4" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><rect width="64" height="64" fill="#fff"/><circle cx="32" cy="21" r="14.6"/></mask>
+          </defs>
+          <g fill="currentColor">
+            <g mask="url(#hm0)"><rect class="trunk t1" x="14" y="36" width="5" height="22" rx="2.5"/></g>
+            <g mask="url(#hm1)"><circle class="crown c1" cx="16.5" cy="33" r="9"/></g>
+            <g mask="url(#hm2)"><rect class="trunk t2" x="45" y="34" width="5" height="24" rx="2.5"/></g>
+            <g mask="url(#hm3)"><circle class="crown c2" cx="47.5" cy="30" r="9.5"/></g>
+            <g mask="url(#hm4)"><rect class="trunk t0" x="29.5" y="30" width="5" height="28" rx="2.5"/></g>
+            <circle class="crown c0" cx="32" cy="21" r="12"/>
+          </g>
+        </svg>
+
+        <p class="eyebrow"><span class="dot"></span>Open source · macOS · Linux · Windows</p>
+        <h1 class="headline" data-split>Your coding agents, one worktree each.</h1>
+        <p class="lead" data-reveal style="--d: 0.55s">
+          grove is a terminal app you can drive with the mouse. It creates git worktrees in a second, hands each one to
+          Claude&nbsp;Code, Codex or OpenCode, and works through a queue of tasks in the background.
+        </p>
+
+        <div class="cta" data-reveal style="--d: 0.7s">
+          <div class="cmd" data-install>
+            <div class="seg" role="tablist" aria-label="Your system">
+              <button role="tab" data-os="unix" aria-selected="true">macOS &amp; Linux</button>
+              <button role="tab" data-os="win" aria-selected="false">Windows</button>
+            </div>
+            <div class="cmd-line">
+              <span class="prompt" aria-hidden="true">$</span>
+              <code data-cmd></code>
+              <button class="copy" data-copy aria-label="Copy the install command">
+                <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><rect x="6.5" y="6.5" width="10" height="10" rx="2.2"/><path d="M13.5 6.5V5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 5v7A1.5 1.5 0 0 0 5 13.5h1.5"/></svg>
+                <span>Copy</span>
+              </button>
+            </div>
+          </div>
+          <a class="ghost-btn" href="https://github.com/JoshuaKoeck/grove" rel="noopener">View on GitHub <span aria-hidden="true">→</span></a>
+        </div>
+      </div>
+
+      <div class="wrap">
+        <figure class="shot" data-tilt>
+          <img src="shots/overview.svg" alt="The grove overview: four worktrees, one running, one paused, one waiting on a failed CI check, each with what's next in its queue." width="1880" height="1100" loading="eager">
+        </figure>
+      </div>
+    </section>
+
+    <!-- ───────────────────────────────── agents strip -->
+    <section class="agents wrap" data-reveal>
+      <span>Works with</span>
+      <ul>
+        <li>Claude Code</li>
+        <li>Codex</li>
+        <li>OpenCode</li>
+        <li>any CLI agent</li>
+      </ul>
+    </section>
+
+    <!-- ───────────────────────────────── features -->
+    <section class="features wrap" id="features">
+      <header class="sec-head" data-reveal>
+        <p class="kicker">What it does</p>
+        <h2>Everything an agent needs to keep working without you.</h2>
+      </header>
+
+      <div class="feature-grid">
+        <article class="feature" data-reveal style="--d: 0s">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="8" r="2.2"/><path d="M6 7.2v9.6M18 10.2c0 4-6 3.4-11.2 7"/></svg>
+          <h3>Worktrees in a click</h3>
+          <p>Name it and grove makes the branch and the folder beside your repo. Pin the ones you care about.</p>
+        </article>
+        <article class="feature" data-reveal style="--d: 0.08s">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/></svg>
+          <h3>Any agent</h3>
+          <p>Claude Code, Codex, OpenCode or your own command. Choose a default once, switch per worktree.</p>
+        </article>
+        <article class="feature" data-reveal style="--d: 0.16s">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.2 1.2L7 4.8M3.5 12l1.2 1.2L7 10.8"/><circle cx="5" cy="18" r="1.6"/></svg>
+          <h3>A queue per worktree</h3>
+          <p>Tasks run one after another and continue the same conversation. Close grove and they keep going.</p>
+        </article>
+        <article class="feature" data-reveal style="--d: 0.24s">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/><path d="M12 8v4l2.5 2"/></svg>
+          <h3>Default tasks</h3>
+          <p>Commit after every prompt. Push and watch CI when the queue is empty. Or anything else you want, on a schedule you pick.</p>
+        </article>
+        <article class="feature" data-reveal style="--d: 0.32s">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5.5c0 4.4-3 7.8-7 9.5-4-1.7-7-5.1-7-9.5V6z"/><path d="M8.8 12.2l2.2 2.2 4.2-4.4"/></svg>
+          <h3>Fixes its own CI</h3>
+          <p>When a check fails, the log goes back to the agent. It fixes it and the checks run again, up to a limit you set.</p>
+        </article>
+        <article class="feature" data-reveal style="--d: 0.4s">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></svg>
+          <h3>One look, everything</h3>
+          <p>The overview shows what every worktree is doing right now, what's next, and what needs you.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- ───────────────────────────────── flow -->
+    <section class="flow wrap" id="flow">
+      <header class="sec-head" data-reveal>
+        <p class="kicker">How it runs</p>
+        <h2>Write the tasks. Walk away.</h2>
+      </header>
+
+      <div class="flow-grid">
+        <div class="flow-steps">
+          <article class="step" data-step="0">
+            <span class="num">01</span>
+            <h3>Queue it</h3>
+            <p>Type what you want in plain words, one task per line. They line up in the worktree's queue.</p>
+          </article>
+          <article class="step" data-step="1">
+            <span class="num">02</span>
+            <h3>The agent works</h3>
+            <p>grove runs your agent in the worktree, headless, and keeps one conversation going from task to task.</p>
+          </article>
+          <article class="step" data-step="2">
+            <span class="num">03</span>
+            <h3>Defaults fill the gaps</h3>
+            <p>A commit after every prompt. When the queue is empty: push, then wait for CI.</p>
+          </article>
+          <article class="step" data-step="3">
+            <span class="num">04</span>
+            <h3>Red CI? It fixes it.</h3>
+            <p>The failing log goes to the agent, it pushes a fix, and the checks run again until they're green.</p>
+          </article>
+        </div>
+
+        <div class="flow-panel" aria-hidden="true">
+          <div class="term">
+            <div class="term-bar">
+              <span class="term-dots"><i></i><i></i><i></i></span>
+              <span class="term-title">login-page <em>· Claude Code</em></span>
+              <span class="pill" data-pill>queued</span>
+            </div>
+            <div class="term-head"><span>QUEUE</span><span data-count>0/2</span></div>
+            <ol class="rows" data-rows></ol>
+            <div class="term-activity" data-activity></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────────────────────────────── install -->
+    <section class="install wrap" id="install">
+      <div class="install-card" data-reveal>
+        <img src="assets/logo.svg" alt="" width="44" height="44">
+        <h2>Install in one line.</h2>
+        <p class="muted">It needs git. uv and Python are set up for you if they're missing.</p>
+        <div class="cmd big" data-install>
+          <div class="seg" role="tablist" aria-label="Your system">
+            <button role="tab" data-os="unix" aria-selected="true">macOS &amp; Linux</button>
+            <button role="tab" data-os="win" aria-selected="false">Windows</button>
+          </div>
+          <div class="cmd-line">
+            <span class="prompt" aria-hidden="true">$</span>
+            <code data-cmd></code>
+            <button class="copy" data-copy aria-label="Copy the install command">
+              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><rect x="6.5" y="6.5" width="10" height="10" rx="2.2"/><path d="M13.5 6.5V5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 5v7A1.5 1.5 0 0 0 5 13.5h1.5"/></svg>
+              <span>Copy</span>
+            </button>
+          </div>
+        </div>
+        <p class="then">Then run <code>grove</code> inside any git repository.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-inner">
+      <span class="brand small"><img src="assets/logo.svg" alt="" width="20" height="20"><span>grove</span></span>
+      <span class="muted">No cookies. No tracking. Just a page.</span>
+      <a href="https://github.com/JoshuaKoeck/grove" rel="noopener">Source on GitHub</a>
+    </div>
+  </footer>
+
+  <script src="main.js" defer></script>
+</body>
+</html>

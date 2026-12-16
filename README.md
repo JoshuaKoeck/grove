@@ -37,7 +37,9 @@ powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/Jos
 
 Both install [uv](https://docs.astral.sh/uv/) if you don't have it, then grove. uv also downloads Python if needed, so all you need beforehand is git (on Windows: [Git for Windows](https://git-scm.com/download/win), whose Git Bash runs the shell tasks). Run the same line again to update.
 
-Already have uv or pipx? `uv tool install git+https://github.com/JoshuaKoeck/grove` or `pipx install git+https://github.com/JoshuaKoeck/grove`.
+Already have uv or pipx? `uv tool install "grove @ https://github.com/JoshuaKoeck/grove/archive/refs/heads/main.tar.gz"` or `pipx install https://github.com/JoshuaKoeck/grove/archive/refs/heads/main.tar.gz`.
+
+**"Bad CPU type in executable" from git on an Apple Silicon Mac?** An old Intel-only git (usually `/usr/local/bin/git`) comes first on your PATH. The installer no longer needs git, and grove's tasks skip past it to a git that runs. To remove it for good: `sudo /usr/local/git/uninstall.sh`, or install Rosetta with `softwareupdate --install-rosetta`.
 
 For development: `python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .venv/bin/pytest`.
 

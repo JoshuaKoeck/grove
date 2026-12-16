@@ -31,8 +31,7 @@ async def test_full_flow(env):
 
         # create a worktree from the dialog
         await pilot.press("n")
-        await pilot.pause(0.2)
-        assert isinstance(app.screen, NewWorktreeScreen)
+        assert await wait_for(pilot, lambda: isinstance(app.screen, NewWorktreeScreen))
         app.screen.query_one("#name", Input).value = "login page"
         await pilot.click("#create")
         assert await wait_for(pilot, lambda: app.query_one("#main").current == "detail")
@@ -44,8 +43,7 @@ async def test_full_flow(env):
         await pilot.click("#add-input")
         app.query_one("#add-input", Input).value = "build the login form"
         await pilot.press("enter")
-        await pilot.pause(0.3)
-        assert [t.title for t in store.load(path).tasks] == ["build the login form"]
+        assert await wait_for(pilot, lambda: [t.title for t in store.load(path).tasks] == ["build the login form"])
         await pilot.click("#btn-run")
         assert await wait_for(pilot, lambda: store.load(path).tasks[0].status == "done")
         assert await wait_for(pilot, lambda: any(i.task_data.status == "done" for i in app.query(TaskItem)))
@@ -67,11 +65,9 @@ async def test_full_flow(env):
 
         # settings screen opens and closes
         await pilot.press("s")
-        await pilot.pause(0.3)
-        assert isinstance(app.screen, SettingsScreen)
+        assert await wait_for(pilot, lambda: isinstance(app.screen, SettingsScreen))
         await pilot.click("#close")
-        await pilot.pause(0.2)
-        assert not isinstance(app.screen, SettingsScreen)
+        assert await wait_for(pilot, lambda: not isinstance(app.screen, SettingsScreen))
 
 
 async def test_first_run_asks_for_default_agent(env):
@@ -81,11 +77,9 @@ async def test_first_run_asks_for_default_agent(env):
     repo = git.find_repo(env.root)
     app = GroveApp(repo)
     async with app.run_test(size=(140, 40)) as pilot:
-        await pilot.pause(0.5)
-        assert isinstance(app.screen, AgentPickerScreen)
+        assert await wait_for(pilot, lambda: isinstance(app.screen, AgentPickerScreen))
         await pilot.click(f"#agent-{app.screen.keys.index('fake')}")
-        await pilot.pause(0.2)
-        assert not isinstance(app.screen, AgentPickerScreen)
+        assert await wait_for(pilot, lambda: not isinstance(app.screen, AgentPickerScreen))
     assert config.load_settings().default_agent == "fake"
 
 
@@ -109,12 +103,10 @@ async def test_settings_dot_toggles_default(env):
         await pilot.pause(0.4)
         item = app.screen.query(DefaultItem).first()
         await pilot.click(item, offset=(1, 0))
-        await pilot.pause(0.3)
-        assert config.read_tasks(config.global_tasks_path(), "global")[0].enabled is False
+        assert await wait_for(pilot, lambda: config.read_tasks(config.global_tasks_path(), "global")[0].enabled is False)
         item = app.screen.query(DefaultItem).first()
         await pilot.click(item, offset=(1, 0))
-        await pilot.pause(0.3)
-        assert config.read_tasks(config.global_tasks_path(), "global")[0].enabled is True
+        assert await wait_for(pilot, lambda: config.read_tasks(config.global_tasks_path(), "global")[0].enabled is True)
 
 
 async def test_splash_shows_then_gets_out_of_the_way(env):
@@ -132,16 +124,13 @@ async def test_splash_shows_then_gets_out_of_the_way(env):
     repo = git.find_repo(env.root)
     app = GroveApp(repo)
     async with app.run_test(size=(140, 40)) as pilot:
-        await pilot.pause(0.1)
-        assert isinstance(app.screen, SplashScreen)
+        assert await wait_for(pilot, lambda: isinstance(app.screen, SplashScreen))
         await pilot.press("space")  # any key skips it
-        await pilot.pause(0.3)
-        assert isinstance(app.screen, AgentPickerScreen)  # first run carries on as before
+        assert await wait_for(pilot, lambda: isinstance(app.screen, AgentPickerScreen))  # first run carries on as before
 
     cfg.write_text(text)
     app = GroveApp(repo)
     async with app.run_test(size=(140, 40)) as pilot:
-        await pilot.pause(0.1)
-        assert isinstance(app.screen, SplashScreen)
+        assert await wait_for(pilot, lambda: isinstance(app.screen, SplashScreen))
         await pilot.pause(SplashScreen.GROW + SplashScreen.HOLD + 0.5)
         assert not isinstance(app.screen, SplashScreen)

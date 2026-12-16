@@ -1,0 +1,15 @@
+# alf.toml: this project, written down beside its code. `alf deploy` makes the
+# project match it and deploys the code: what's missing is made, the settings written here are
+# set, and nothing left out is deleted. Docs: https://runalf.com/docs/alf-toml
+
+project = "grove"
+organization = "root"
+
+# The app (static site), built from the Dockerfile.
+[services.web]
+dockerfile = "Dockerfile"
+# Uncomment to set these here instead of in the dashboard (the file wins at each deploy):
+# size = "s"            # xs, s, m, l, xl, 2xl: its memory and cores, billed by the hour awake
+# sleep = "10m"         # how long without visitors before it sleeps ("never": it stays up)
+# instances = 1         # servers it runs on
+# regions = ["Europe"]

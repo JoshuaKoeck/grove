@@ -33,7 +33,7 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
-      GROVE_SOURCE: git+https://github.com/${{ github.repository }}@${{ github.sha }}
+      GROVE_SOURCE: grove @ https://github.com/${{ github.repository }}/archive/${{ github.sha }}.tar.gz
     steps:
       - uses: actions/checkout@v4
       - name: One-line install (macOS / Linux)

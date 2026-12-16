@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import os
 import shutil
 import signal
@@ -106,6 +107,50 @@ def _git_bash() -> str | None:
     for cand in (r"C:\Program Files\Git\bin\bash.exe", r"C:\Program Files (x86)\Git\bin\bash.exe"):
         if Path(cand).exists():
             return cand
+    return None
+
+
+def _runs(exe: str) -> bool:
+    try:
+        subprocess.run([exe, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+@functools.lru_cache(maxsize=1)
+def git_fix_dir() -> str | None:
+    """A folder holding just a `git` that runs, for when the first git on PATH can't.
+
+    The usual case is an old Intel-only git in /usr/local/bin on an Apple Silicon Mac without
+    Rosetta ("Bad CPU type in executable"). zsh and Python skip past it to the next git, but bash
+    and sh stop there, so a task like `git push` would fail. Putting this folder first in a task's
+    PATH fixes that without reordering anything else."""
+    if IS_WINDOWS:
+        return None
+    first = shutil.which("git")
+    if not first or _runs(first):
+        return None
+    seen = {os.path.realpath(first)}
+    for d in [*os.environ.get("PATH", "").split(os.pathsep), "/opt/homebrew/bin", "/usr/bin"]:
+        cand = os.path.join(d or ".", "git")
+        real = os.path.realpath(cand)
+        if real in seen or not os.access(cand, os.X_OK):
+            continue
+        seen.add(real)
+        if _runs(cand):
+            from .config import config_dir
+
+            shim = config_dir() / "git-fix"
+            link = shim / "git"
+            try:
+                shim.mkdir(parents=True, exist_ok=True)
+                if os.path.realpath(link) != real:
+                    link.unlink(missing_ok=True)
+                    link.symlink_to(cand)
+            except OSError:
+                return None
+            return str(shim)
     return None
 
 
