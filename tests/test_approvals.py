@@ -118,7 +118,7 @@ def test_the_mcp_server_claude_code_talks_to(env):
     call(1, "initialize", {"protocolVersion": "2025-06-18"})
     assert json.loads(proc.stdout.readline())["result"]["protocolVersion"] == "2025-06-18"
     call(2, "tools/list")
-    assert [t["name"] for t in json.loads(proc.stdout.readline())["result"]["tools"]] == ["approve"]
+    assert [t["name"] for t in json.loads(proc.stdout.readline())["result"]["tools"]] == ["approve", "settings", "suggest_settings"]
     call(3, "tools/call", {"name": "approve", "arguments": {"tool_name": "WebFetch", "input": {"url": "https://x.dev"}}})
     deadline = time.time() + 10
     while not store.load(path).asks and time.time() < deadline:

@@ -6,6 +6,9 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from rich.markdown import BlockQuote as RichBlockQuote
+from rich.markdown import Heading as RichHeading
+from rich.markdown import Markdown as RichMarkdown
 from rich.table import Table
 from rich.text import Text
 from textual.message import Message
@@ -13,6 +16,7 @@ from textual.widgets import ListItem, Static
 
 from ..store import DONE, FAILED, PENDING, RUNNING, SKIPPED, Task, WtState
 from .theme import (
+    BRAND,
     ERROR,
     ERROR_BG,
     FAINT,
@@ -384,3 +388,27 @@ class WtCard(Static):
 
     def on_click(self) -> None:
         self.post_message(self.Open(self.path))
+
+
+class _Heading(RichHeading):
+    """Headings at the left, like the rest of the output (Rich centres h1), in grove's colours."""
+
+    LEVEL_ALIGN = {f"h{n}": "left" for n in range(1, 7)}
+    STYLES = {"h1": f"bold underline {BRAND}", "h2": f"bold {BRAND}", "h3": f"bold {FG}"}
+
+    def __init__(self, tag: str) -> None:
+        super().__init__(tag)
+        self.style_name = self.STYLES.get(tag, f"bold {MUTED}")
+
+
+class _Quote(RichBlockQuote):
+    style_name = f"italic {MUTED}"  # Rich's is magenta, which reads like an error here
+
+
+class _Markdown(RichMarkdown):
+    elements = {**RichMarkdown.elements, "heading_open": _Heading, "blockquote_open": _Quote}
+
+
+def markdown_view(text: str) -> RichMarkdown:
+    """The agent's text, as Markdown (headings, lists, code, tables) for the output tab."""
+    return _Markdown(text, code_theme="monokai", hyperlinks=True)

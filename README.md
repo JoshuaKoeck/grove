@@ -204,6 +204,8 @@ If a task fails, grove does what its **If it fails** setting says:
 
 You get a desktop notification when a queue finishes, stops on a failure, or the agent needs you.
 
+The **Output** tab shows what the agent does as it goes. Claude Code's own text (headings, lists, `code`, code blocks, tables) shows as Markdown; its tool calls and commands stay as they are. Codex and OpenCode print their own output, which grove shows unchanged.
+
 ## When the agent needs you
 
 Each worktree has an access level, next to its agent:
@@ -236,6 +238,17 @@ This uses Claude Code's `--permission-prompt-tool`: grove gives it a small MCP s
 
 Toggle them by clicking their dot in Settings. Edit, add, reorder, or limit them to one repo there too. Shell tasks get `$GROVE_BRANCH`, `$GROVE_BASE`, `$GROVE_REPO`, `$GROVE_WORKTREE`, `$GROVE_NAME` and `$GROVE_TASK`.
 
+## Recommendations from your agent
+
+Your agent knows your repository better than grove's defaults do: its package manager, its test and lint commands, what CI runs. **✨ Recommend for this repo** (bottom of the overview, or in Settings) has it look and suggest default tasks and settings, each with the reason it gives:
+
+- It runs your default agent once in the main checkout, **reading only**: Claude Code without edits or shell commands, Codex in its read-only sandbox, OpenCode's plan agent (each agent's `access_read` line in config.toml).
+- You tick what you want and **Apply**. Tasks go into this repository's tasks (one of the same name is replaced); settings into config.toml.
+
+You can also just ask in a chat or a task: "run the tests after each task", "set grove up for this repo". grove gives Claude Code two tools for it (`settings` reads grove's settings and tasks, `suggest_settings` suggests changes). The suggestions wait behind **✨ Suggestions** (top right) for you to apply or dismiss.
+
+Nothing changes until you apply it. That's on purpose: a default task runs commands in every worktree without asking, and the agent's access level is a setting. So an agent can't suggest its access level, its command lines or which agent runs, only default tasks, `branch_prefix`, `autostart` and `wait_for_done`.
+
 ## Configuration
 
 `~/.config/grove/config.toml` is created on first run, with comments. It holds:
@@ -248,7 +261,7 @@ Toggle them by clicking their dot in Settings. Edit, add, reorder, or limit them
 
 On Windows, shell tasks run in Git Bash, so the default tasks work as written. The terminal panel uses Windows' ConPTY (through pywinpty); set `open_mode = "terminal"` to get a new console window instead. Agents installed through npm are `.cmd` shims, so grove sends them the prompt on stdin (`stdin_prompt` in config.toml), which keeps `&` and `|` in a prompt from reaching `cmd.exe`.
 
-- `default_access` (`auto`): a new worktree's access level. What each level means for each agent is in its `access_ask`, `access_auto` and `access_all` lines, which take the place of `{access}` in its `run` lines. A `run` line of your own without `{access}` decides for itself.
+- `default_access` (`auto`): a new worktree's access level. What each level means for each agent is in its `access_ask`, `access_auto` and `access_all` lines, which take the place of `{access}` in its `run` lines. A `run` line of your own without `{access}` decides for itself. `access_read` is how **✨ Recommend** runs it: looking without changing anything.
 - `wait_for_done` (on): end tasks wait for **Done adding**.
 - `check_tools` (on): at start, offer to install the tools this repo needs that aren't here.
 - `alf_ad` (on): the card about running grove on an Alf computer.
@@ -261,7 +274,7 @@ Default tasks are kept in `~/.config/grove/tasks.toml` (all repos) and `.git/gro
 ```
 src/grove/
   cli.py          entry point and grove add / done / ls / ci-wait / config
-  approvals.py    Claude Code's permission prompts and questions, answered in grove (grove _approve)
+  approvals.py    Claude Code's permission prompts and questions, answered in grove, and its settings tools (grove _approve)
   config.py       settings, agents, default tasks
   git.py          worktree and status helpers
   store.py        per-worktree queue state (JSON + file locks)
@@ -279,7 +292,8 @@ src/grove/
   tui/computer.py the Alf computers card and its dialog
   runner.py       background queue runner (one detached process per worktree)
   actions.py      what the buttons do, independent of the UI
-  formatters.py   readable output for Claude's stream-json
+  formatters.py   readable output for Claude's stream-json (its text marked as Markdown)
+  recommend.py    ✨ the agent suggests default tasks and settings; you apply them
   ci.py           grove ci-wait
   tui/            the Textual app: app.py, screens.py, widgets.py, app.tcss
 tests/            queue logic, background runner, and UI flows (headless)

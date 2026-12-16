@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
@@ -48,6 +49,7 @@ class Agent:
     chat_resume: str = ""  # added to `interactive` to reopen that session
     access: dict[str, str] = field(default_factory=dict)  # level -> what {access} becomes
     grove_prompts: bool = False  # Claude Code: its permission prompts and questions come to grove
+    read_only: str = ""  # what {access} becomes to look without changing anything (✨ Recommend)
 
     @property
     def has_access(self) -> bool:
@@ -224,7 +226,7 @@ def set_setting(name: str, value: str | bool) -> None:
     ensure_user_files()
     cfg = config_dir() / "config.toml"
     text = cfg.read_text(encoding="utf-8")
-    line = f"{name} = " + (("true" if value else "false") if isinstance(value, bool) else f'"{value}"')
+    line = f"{name} = " + (("true" if value else "false") if isinstance(value, bool) else json.dumps(value, ensure_ascii=False))
     pattern = re.compile(rf"^{re.escape(name)}\s*=.*$", re.M)
     if pattern.search(text):
         text = pattern.sub(lambda _: line, text, count=1)
@@ -279,6 +281,7 @@ def load_settings() -> Settings:
             chat_resume=a.get("chat_resume", ""),
             access={level: str(a.get(f"access_{level}", "")) for level in ACCESS},
             grove_prompts=bool(a.get("grove_prompts", False)),
+            read_only=str(a.get("access_read", "")),
         )
     if not agents:
         raise ConfigError("no agents configured")

@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import approvals, compat, git
 from .config import DefaultTask, Settings, load_default_tasks, load_settings
-from .formatters import make_formatter
+from .formatters import make_formatter, plain
 from .store import DONE, FAILED, PENDING, RUNNING, SKIPPED, Store, Task, WtState, new_task
 
 DEFAULT_FIX_PROMPT = (
@@ -215,7 +215,7 @@ def tail(path: Path, lines: int = 120, chars: int = 8000) -> str:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
-    out = "\n".join(text.splitlines()[-lines:])
+    out = "\n".join(plain(line) for line in text.splitlines()[-lines:])
     return out[-chars:]
 
 
@@ -294,9 +294,8 @@ def execute(
         def pump(out=proc.stdout) -> None:
             try:
                 for line in out:
-                    if formatter:
-                        for text in formatter.feed(line):
-                            log.write(text + "\n")
+                    if formatter:  # one write for each event, so a reader gets a Markdown block whole
+                        log.write("".join(text + "\n" for text in formatter.feed(line)))
                     else:
                         log.write(line if line.endswith("\n") else line + "\n")
             except (OSError, ValueError):

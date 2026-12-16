@@ -33,9 +33,10 @@ from textual.widgets import (
     TabPane,
 )
 
-from .. import actions, alf, approvals, chats, compat, computer, config, git, runner, term, tools, update
+from .. import actions, alf, approvals, chats, compat, computer, config, git, recommend, runner, term, tools, update
 from ..chats import Chats
 from ..config import load_default_tasks, load_settings
+from ..formatters import MD, plain
 from ..store import DONE, FAILED, PENDING, RUNNING, SKIPPED, Store, WtState
 from .screens import (
     AgentPickerScreen,
@@ -58,7 +59,8 @@ from .computer import AD_HEIGHT, AD_WIDTH, AlfAd, ComputerRun, ComputerScreen
 from .tools import ToolsScreen
 from .screens import NativeSelectScreen
 from .copycheck import CopyCheck
-from .widgets import PIN, ChatRow, TaskItem, WorktreeItem, WtCard, WtView, pill
+from .recommend import RecommendScreen
+from .widgets import PIN, ChatRow, TaskItem, WorktreeItem, WtCard, WtView, markdown_view, pill
 
 KIND_SHORT = [("Prompt", "prompt"), ("Shell", "shell")]
 GUI_EDITORS = {"cursor", "code", "code-insiders", "zed", "subl", "windsurf", "idea", "webstorm", "pycharm", "fleet", "mate"}
@@ -74,7 +76,7 @@ def last_line(path: Path) -> str:
     except OSError:
         return ""
     for line in reversed(data.splitlines()):
-        line = line.strip()
+        line = plain(line).strip()
         if line and not line.startswith("──"):
             return line[:200]
     return ""
@@ -139,6 +141,8 @@ class GroveApp(App[None]):
         self.log_shown: str | None = None  # task whose log is on screen
         self.log_offset = 0
         self.log_partial = ""
+        self.log_md: list[str] = []  # the agent's Markdown, until its block is whole
+        self._suggestion_files: list[str] = []  # agents' suggestions waiting (recommend.py)
         self._sidebar_keys: list[Path] = []
         self._queue_keys: list[str] = []
         self._card_keys: list[Path] = []
@@ -157,6 +161,8 @@ class GroveApp(App[None]):
             yield Static("", id="pills")
             yield Button("↑ Update", id="btn-update", compact=True, classes="chip success",
                          tooltip="A newer grove is out")
+            yield Button("✨ Suggestions", id="btn-suggestions", compact=True, classes="chip warning",
+                         tooltip="Your agent suggested changes to grove's tasks or settings: see them and pick")
             yield Button(alf_mark(), id="btn-alf", compact=True, classes="chip ghost alf",
                          tooltip="Deploy to Alf: live, as a candidate, or to a preview")
             yield Button("Settings", id="btn-settings", compact=True, classes="chip ghost")
@@ -186,7 +192,11 @@ class GroveApp(App[None]):
                         yield Button("Add", id="ov-btn-add", compact=True, classes="chip primary")
                     with VerticalScroll(id="ov-scroll"):
                         yield ItemGrid(id="ov-grid", min_column_width=46, stretch_height=False)
-                    yield Hint("", id="ov-hint")
+                    with Horizontal(id="ov-foot"):
+                        yield Hint("", id="ov-hint")
+                        yield Button("✨ Recommend for this repo", id="ov-recommend", compact=True, classes="chip ghost",
+                                     tooltip="Your agent looks at this repository (reading only) and suggests default "
+                                             "tasks and settings for it: its install, tests, CI. You pick what to apply.")
                 with Vertical(id="term"):
                     with Horizontal(id="term-head"):
                         yield Label("", id="term-title", classes="page-title")
@@ -295,6 +305,7 @@ class GroveApp(App[None]):
         if running:
             self.notify(f"{running} queue(s) already running in the background", timeout=4)
         self.query_one("#btn-update").display = False
+        self.query_one("#btn-suggestions").display = False
         if self.settings.check_updates:
             self.check_updates()
             self.set_interval(update.CHECK_EVERY, self.check_updates)
@@ -445,6 +456,52 @@ class GroveApp(App[None]):
                 self.exit()
 
         self.push_screen(UpdateScreen(self.updates), done)
+
+    # ------------------------------------------------------------ recommendations
+
+    def action_recommend(self) -> None:
+        """✨ Recommend: the agent looks at the repository and suggests default tasks and settings."""
+        self.push_screen(RecommendScreen(self.repo, self.settings), self._recommended)
+
+    def action_suggestions(self) -> None:
+        """What agents suggested from a chat or a task."""
+        pending = recommend.load_pending(self.repo, self.settings)
+        if not pending.suggestions:
+            recommend.done(pending.paths)  # applied by hand since, or no longer apply
+            self._check_suggestions()
+            self.notify("Nothing left to apply: grove is set up that way already", timeout=4)
+            return
+        self.push_screen(RecommendScreen(self.repo, self.settings, pending), self._recommended)
+
+    def _recommended(self, applied: bool | None) -> None:
+        self.settings = load_settings()
+        self._check_suggestions()
+        if isinstance(self.screen, SettingsScreen):
+            self.screen.reload()
+        self.call_later(self.tick)
+
+    def _check_suggestions(self) -> None:
+        """Show ✨ Suggestions while agents' suggestions wait, and say so once when new ones come."""
+        try:
+            names = sorted(p.name for p in recommend.pending_dir(self.repo).glob("*.json"))
+        except OSError:
+            names = []
+        if names == self._suggestion_files:
+            return
+        new = [n for n in names if n not in self._suggestion_files]
+        self._suggestion_files = names
+        btn = self.query_one("#btn-suggestions", Button)
+        btn.display = bool(names)
+        if not names:
+            return
+        pending = recommend.load_pending(self.repo, self.settings)
+        n = len(pending.suggestions)
+        btn.label = f"✨ {n} suggestion{'s' if n != 1 else ''}" if n else "✨ Suggestions"
+        if new and n:
+            who = " and ".join(pending.agents) or "Your agent"
+            self.notify(f"{who} suggests {n} change{'s' if n != 1 else ''} to grove's tasks or settings. "
+                        "✨ (top right) shows them; nothing changes until you apply them.",
+                        title="✨ Suggestions", timeout=10)
 
     # ------------------------------------------------------------ alf
 
@@ -605,6 +662,8 @@ class GroveApp(App[None]):
             ad.display = wanted
         if self.ticks % 6 == 0:
             self.scan_worktrees()
+        if self.ticks % 4 == 1:
+            self._check_suggestions()
         for w in self.wts:
             try:
                 self.states[w.path] = self.store.load(w.path)
@@ -946,6 +1005,7 @@ class GroveApp(App[None]):
             self.log_shown = target
             self.log_offset = 0
             self.log_partial = ""
+            self.log_md = []
         t = st.task(target) if target else None
         title = Text()
         if t:
@@ -966,7 +1026,9 @@ class GroveApp(App[None]):
             log.clear()
             self.log_offset = 0
             self.log_partial = ""
+            self.log_md = []
         if size == self.log_offset:
+            self._write_markdown(log)  # nothing more came: the agent's text so far is whole
             return
         with open(lp, "rb") as f:
             start = self.log_offset
@@ -979,7 +1041,18 @@ class GroveApp(App[None]):
         lines = text.split("\n")
         self.log_partial = lines.pop()
         for line in lines:
+            if line.startswith(MD):
+                self.log_md.append(line[1:])
+                continue
+            self._write_markdown(log)
             log.write(Text.from_ansi(line))
+
+    def _write_markdown(self, log: RichLog) -> None:
+        """The agent's text, as Markdown: written once a block is whole (the next line isn't part of it,
+        or nothing more came), so a list or a code block isn't cut in two."""
+        if self.log_md:
+            log.write(markdown_view("\n".join(self.log_md)))
+            self.log_md = []
 
     # ------------------------------------------------------------ navigation
 
@@ -1105,7 +1178,7 @@ class GroveApp(App[None]):
         st = self.store.load(path)
         agent = self.settings.agents.get(st.agent) or self.settings.agent(None)
         cmd = agent.resume if st.session else agent.interactive
-        argv = shlex.split(cmd)
+        argv = shlex.split(cmd) + (approvals.chat_args(self.repo.root, path) if agent.grove_prompts else [])
 
         if self.store.runner_alive(path):
             def chosen(choice: str | None) -> None:
@@ -1316,7 +1389,8 @@ class GroveApp(App[None]):
         if not config.agent_installed(agent):
             self.notify(f"{agent.label} isn't installed (or isn't on your PATH)", severity="error")
             return
-        argv = chats.command(agent, chat)
+        extra = approvals.chat_args(self.repo.root, self.repo.root) if agent.grove_prompts else []
+        argv = chats.command(agent, chat, extra)
         self.chats.opened(chat.id)
         self._chat_sig = None
         label = agent.label if chat.name == agent.label else f"{agent.label} · {chat.name}"
@@ -1738,6 +1812,8 @@ class GroveApp(App[None]):
             "btn-remove": self.action_remove_worktree,
             "btn-add-chat": self.action_new_chat,
             "btn-update": self.action_update,
+            "btn-suggestions": self.action_suggestions,
+            "ov-recommend": self.action_recommend,
             "btn-alf": self.action_deploy,
             "btn-deploy": self.action_deploy,
             "btn-done": self.action_done_adding,

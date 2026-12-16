@@ -1,8 +1,19 @@
-"""Turn an agent's machine output into readable log lines."""
+"""Turn an agent's machine output into readable log lines.
+
+What the agent writes for you (its text, in Markdown) goes in the log with MD in front of each line,
+so the output tab can show it as Markdown while commands and their output stay as they are.
+"""
 
 from __future__ import annotations
 
 import json
+
+MD = "\x1f"  # (ASCII unit separator) the line is the agent's Markdown
+
+
+def plain(line: str) -> str:
+    """A log line as text: without the Markdown mark."""
+    return line[1:] if line.startswith(MD) else line
 
 
 def _short(value: object, limit: int = 110) -> str:
@@ -48,7 +59,7 @@ class ClaudeStream:
                 bt = block.get("type")
                 if bt == "text" and block.get("text", "").strip():
                     out.append("")
-                    out.extend(block["text"].rstrip().splitlines())
+                    out.extend(MD + line for line in block["text"].strip("\n").rstrip().splitlines())
                 elif bt == "tool_use":
                     name = block.get("name", "tool")
                     out.append(f"⏺ {name}  {_tool_summary(name, block.get('input') or {})}")

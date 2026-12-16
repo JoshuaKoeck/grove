@@ -35,6 +35,8 @@ Button.chip {
     &.success { background: $success 16%; color: $success; text-style: bold; }
     &.success:hover { background: $success 30%; }
     &.danger { background: $error 14%; color: $error; }
+    &.warning { background: $warning 16%; color: $warning; text-style: bold; }
+    &.warning:hover { background: $warning 30%; }
     &.danger:hover { background: $error 28%; }
     &.ghost { background: transparent; color: $foreground 60%; }
     &.ghost:hover { background: $panel; color: $foreground; }
@@ -163,7 +165,9 @@ Select:focus > SelectCurrent { background: $primary 18%; }
     &.-failed:hover { border: round $error; }
 }
 
-#ov-hint { height: auto; padding: 0 0 1 0; }
+#ov-foot { height: auto; }
+#ov-hint { height: auto; width: 1fr; padding: 0 0 1 0; }
+#ov-recommend { margin-left: 2; }
 #ov-hint:hover, #defaults-hint:hover { color: $foreground; text-style: underline; }
 
 /* ---------------------------------------------------------------- worktree */
@@ -287,6 +291,17 @@ NativeSelectScreen {
     }
 }
 #dialog.wide { width: 92; }
+#dialog.rec-dialog { max-height: 90%; }
+#rec-sub { margin-top: 1; }
+#rec-wait { height: auto; margin: 1 0; }
+#rec-spinner { height: 1; color: $primary; }
+#rec-status { margin-top: 1; }
+#rec-activity { height: 1; margin-top: 1; }
+#rec-list { height: auto; max-height: 24; margin-top: 1; }
+#dialog #rec-list Checkbox { margin-top: 1; }
+.rec-detail { padding-left: 4; height: auto; }
+.rec-why { padding-left: 4; height: auto; }
+#rec-note { height: auto; margin-top: 1; }
 #dialog.chat-dialog { width: 84; }
 #update-news { margin: 1 0; }
 #update-log { height: 8; background: $background; padding: 0 1; margin-bottom: 1; }

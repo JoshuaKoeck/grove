@@ -89,6 +89,8 @@ Find the cause and fix it. Do not disable or skip checks to make them pass.
 #   chat_resume  - added to `interactive` to reopen that session. Without these two, a
 #                  chat continues the latest conversation in the main checkout (`resume`)
 #   access_ask, access_auto, access_all - what {access} becomes at each access level
+#   access_read  - what {access} becomes when grove asks the agent to look at the repository
+#                  without changing anything (✨ Recommend: it suggests default tasks and settings)
 #   grove_prompts - Claude Code only: when it wants to do something its permission mode
 #                  doesn't allow on its own, or asks you a question, grove shows it and
 #                  sends your answer back (through --permission-prompt-tool)
@@ -101,6 +103,7 @@ run_continue = "claude -p {prompt} --continue {access} --output-format stream-js
 access_ask = "--permission-mode acceptEdits"
 access_auto = "--permission-mode auto"
 access_all = "--permission-mode bypassPermissions"
+access_read = "--permission-mode default --disallowedTools Bash,Edit,Write,MultiEdit,NotebookEdit"
 grove_prompts = true
 output = "claude-stream-json"
 stdin_prompt = ""
@@ -116,6 +119,7 @@ run_continue = "codex exec resume --last {access} {prompt}"
 access_ask = "-c sandbox_mode=workspace-write"
 access_auto = "-c sandbox_mode=workspace-write -c approval_policy=on-request -c approvals_reviewer=auto_review"
 access_all = "--dangerously-bypass-approvals-and-sandbox"
+access_read = "-c sandbox_mode=read-only"
 stdin_prompt = "-"
 
 [agents.opencode]
@@ -127,3 +131,4 @@ run_continue = "opencode run --continue {access} {prompt}"
 access_ask = ""
 access_auto = ""
 access_all = "--auto"
+access_read = "--agent plan"

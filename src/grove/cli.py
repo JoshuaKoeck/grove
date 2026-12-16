@@ -130,7 +130,7 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "_approve":
         from . import approvals
 
-        return approvals.serve(argv[1], argv[2], argv[3])
+        return approvals.serve(argv[1], argv[2], argv[3] if len(argv) > 3 else "")
     if cmd == "add":
         return cmd_add(argv[1:])
     if cmd == "done":

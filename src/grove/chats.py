@@ -144,8 +144,13 @@ def claude_session_saved(session: str) -> bool:
     return any(any((h / "projects").glob(f"*/{session}.jsonl")) for h in homes if (h / "projects").is_dir())
 
 
-def command(agent: Agent, chat: Chat) -> list[str]:
-    """What to run to open the chat: start its conversation, or pick it up again."""
+def command(agent: Agent, chat: Chat, extra: list[str] | None = None) -> list[str]:
+    """What to run to open the chat: start its conversation, or pick it up again. extra goes at the end
+    (grove's MCP server, for Claude Code)."""
+    return _command(agent, chat) + (extra or [])
+
+
+def _command(agent: Agent, chat: Chat) -> list[str]:
     base = shlex.split(agent.interactive)
     if agent.chat_start and "{session}" in agent.chat_start and chat.session:
         claude = Path(base[0]).stem.lower() == "claude"

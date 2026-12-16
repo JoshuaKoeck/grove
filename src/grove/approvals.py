@@ -4,6 +4,9 @@ The queue runs Claude Code with `--permission-prompt-tool`. When it wants to do 
 permission mode doesn't allow on its own, or asks a question (its AskUserQuestion tool), it calls
 the small MCP server here (`grove _approve`). That puts the request in the worktree's state, where
 grove shows it, and waits for the answer grove writes back.
+
+The same server, in chats too, lets Claude Code read grove's settings and default tasks and suggest
+changes (`settings`, `suggest_settings`): those wait in grove until you apply them (recommend.py).
 """
 
 from __future__ import annotations
@@ -20,18 +23,27 @@ from urllib.parse import urlparse
 from .store import RUNNING, Store
 
 TOOL = "mcp__grove__approve"  # what --permission-prompt-tool names: server "grove", tool "approve"
+SETTINGS_TOOLS = ["mcp__grove__settings", "mcp__grove__suggest_settings"]  # only suggest: no need to ask
 EDITS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 QUESTION = "AskUserQuestion"
 
 
-def mcp_config(repo_root: Path, wt_path: Path, task_id: str) -> str:
-    server = {"command": sys.executable, "args": ["-m", "grove", "_approve", str(repo_root), str(wt_path), task_id]}
-    return json.dumps({"mcpServers": {"grove": server}})
+def mcp_config(repo_root: Path, wt_path: Path, task_id: str = "") -> str:
+    args = ["-m", "grove", "_approve", str(repo_root), str(wt_path)] + ([task_id] if task_id else [])
+    return json.dumps({"mcpServers": {"grove": {"command": sys.executable, "args": args}}})
 
 
 def claude_args(repo_root: Path, wt_path: Path, task_id: str) -> list[str]:
     """Added at the end of a queued Claude Code run."""
-    return ["--permission-prompt-tool", TOOL, "--mcp-config", mcp_config(repo_root, wt_path, task_id)]
+    return [
+        "--permission-prompt-tool", TOOL, "--mcp-config", mcp_config(repo_root, wt_path, task_id),
+        "--allowedTools", *SETTINGS_TOOLS,
+    ]
+
+
+def chat_args(repo_root: Path, wt_path: Path) -> list[str]:
+    """Added at the end of a Claude Code chat grove opens: grove's settings tools, no approvals."""
+    return ["--mcp-config", mcp_config(repo_root, wt_path), "--allowedTools", *SETTINGS_TOOLS]
 
 
 # ---------------------------------------------------------------- what's asked, in words
@@ -199,8 +211,87 @@ def _notify(wt_path: Path, agent: str) -> None:
         pass
 
 
-def serve(repo_root: str, wt_path: str, task_id: str) -> int:
-    """A minimal MCP server on stdin/stdout with one tool, `approve`."""
+SUGGESTION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "suggestions": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "type": {"type": "string", "enum": ["task", "setting"]},
+                    "name": {"type": "string", "description": "The task's name (one of the same name is replaced), or the setting's"},
+                    "when": {"type": "string", "enum": ["on_create", "before_each", "after_each", "at_end"]},
+                    "kind": {"type": "string", "enum": ["shell", "prompt"]},
+                    "run": {"type": "string", "description": "The shell command, or the prompt"},
+                    "on_fail": {"type": "string", "enum": ["stop", "continue", "fix"]},
+                    "max_fixes": {"type": "integer"},
+                    "enabled": {"type": "boolean", "description": "false turns the task of this name off"},
+                    "value": {"description": "A setting's new value"},
+                    "why": {"type": "string", "description": "One short sentence the person reads to decide"},
+                },
+                "required": ["type", "name", "why"],
+            },
+        }
+    },
+    "required": ["suggestions"],
+}
+
+
+def settings_tools() -> list[dict]:
+    from .recommend import ABOUT, RULES
+
+    return [
+        {
+            "name": "settings",
+            "description": (
+                "grove's settings and default tasks for this repository. grove is the app running you: "
+                + ABOUT + " Read these before suggesting a change."
+            ),
+            "inputSchema": {"type": "object", "properties": {}},
+        },
+        {
+            "name": "suggest_settings",
+            "description": (
+                "Suggest default tasks or settings for grove (the app running you), e.g. when the person asks "
+                "you to run the tests after each task, or to set grove up for this repository. grove shows "
+                "them to the person, who picks which to apply: nothing changes until they do. " + RULES
+            ),
+            "inputSchema": SUGGESTION_SCHEMA,
+        },
+    ]
+
+
+def call_settings_tool(name: str, args: dict, repo_root: str, wt_path: str) -> str:
+    from . import git, recommend
+    from .config import load_settings
+
+    repo = git.find_repo(repo_root)
+    settings = load_settings()
+    if name == "settings":
+        return recommend.describe(repo, settings)
+    items = args.get("suggestions")
+    if not isinstance(items, list) or not items:
+        return "Nothing suggested: pass suggestions, a list of tasks and settings."
+    found, skipped = recommend.check([i for i in items if isinstance(i, dict)], repo, settings)
+    lines = []
+    if found:
+        where = Path(wt_path).name
+        label = next((a.label for a in settings.agents.values() if a.grove_prompts), "Your agent")
+        recommend.save_pending(repo, label, where, found)
+        lines.append(
+            f"grove shows the person {len(found)} suggestion{'s' if len(found) != 1 else ''} "
+            "(✨ Suggestions, top right). Nothing changes until they apply them: tell them so."
+        )
+    else:
+        lines.append("Nothing new to suggest: that's how grove is set up already, or it can't take it.")
+    lines += [f"Left out: {s}" for s in skipped]
+    return "\n".join(lines)
+
+
+def serve(repo_root: str, wt_path: str, task_id: str = "") -> int:
+    """A minimal MCP server on stdin/stdout: `approve` for a queued task (task_id), and grove's
+    settings tools, for a queued task or a chat."""
     from . import git
 
     store = Store(git.find_repo(repo_root).state_root)
@@ -217,7 +308,8 @@ def serve(repo_root: str, wt_path: str, task_id: str) -> int:
             if task is None or task.status != RUNNING:
                 os._exit(0)
 
-    threading.Thread(target=watch, daemon=True).start()
+    if task_id:
+        threading.Thread(target=watch, daemon=True).start()
 
     def send(msg: dict) -> None:
         sys.stdout.write(json.dumps(msg) + "\n")
@@ -240,10 +332,25 @@ def serve(repo_root: str, wt_path: str, task_id: str) -> int:
             version = (req.get("params") or {}).get("protocolVersion", "2024-11-05")
             result = {"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": "grove", "version": "1"}}
         elif method == "tools/list":
-            result = {"tools": [{"name": "approve", "description": "Ask the person running grove", "inputSchema": schema}]}
+            tools = settings_tools()
+            if task_id:
+                tools.insert(0, {"name": "approve", "description": "Ask the person running grove", "inputSchema": schema})
+            result = {"tools": tools}
         elif method == "tools/call":
-            reply = handle(store, path, task_id, (req.get("params") or {}).get("arguments") or {})
-            result = {"content": [{"type": "text", "text": json.dumps(reply)}]}
+            params = req.get("params") or {}
+            name, args = params.get("name"), params.get("arguments") or {}
+            if name in ("settings", "suggest_settings"):
+                try:
+                    text, failed = call_settings_tool(name, args, repo_root, wt_path), False
+                except Exception as e:  # the agent should hear what went wrong, not lose the server
+                    text, failed = f"grove couldn't do that: {e}", True
+                result = {"content": [{"type": "text", "text": text}], "isError": failed}
+            elif task_id:
+                reply = handle(store, path, task_id, args)
+                result = {"content": [{"type": "text", "text": json.dumps(reply)}]}
+            else:
+                send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"no tool {name}"}})
+                continue
         elif method == "ping":
             result = {}
         else:

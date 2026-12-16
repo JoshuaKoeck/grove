@@ -524,6 +524,9 @@ class SettingsScreen(Screen[None]):
             yield Label("Settings", classes="title")
             yield Static("", id="agent-line")
             yield Button("Change agent", id="change-agent", compact=True)
+            yield Button("✨ Recommend", id="recommend", compact=True,
+                         tooltip="Your agent looks at this repository (reading only) and suggests default tasks "
+                                 "and settings for it. You pick what to apply.")
             yield Button("Tools", id="tools", compact=True, tooltip="Install or sign in the tools grove runs")
             yield Button("Open config.toml", id="open-config", compact=True)
             yield Button("Close", id="close", compact=True, variant="primary")
@@ -756,6 +759,17 @@ class SettingsScreen(Screen[None]):
                 self.notify(f"New worktrees will use {self.settings.agent(key).label}", timeout=3)
 
         self.app.push_screen(AgentPickerScreen(self.settings, first_run=False), done)
+
+    @on(Button.Pressed, "#recommend")
+    def _recommend(self) -> None:
+        self.app.action_recommend()  # type: ignore[attr-defined]
+
+    def reload(self) -> None:
+        """Recommendations were applied: show the tasks as they are now."""
+        self.settings = config.load_settings()
+        self.tasks = config.load_task_lists(self.repo.state_root)
+        self._render_list()
+        self._load_form(0 if self.tasks else None)
 
     @on(Button.Pressed, "#tools")
     def _tools(self) -> None:
