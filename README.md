@@ -12,6 +12,8 @@
 A mouse-friendly terminal app for working with coding agents across git worktrees.
 
 - **Chats**: plain Claude Code, Codex or OpenCode sessions in your main checkout, one click away. They're the agent as you'd run it yourself, so `/mcp`, `!` shell commands and everything else work.
+- **A terminal inside grove.** Chats, a worktree's agent and its shell open in a panel in grove, and keep running while you look at something else.
+- **Deploy to [Alf](https://runalf.com)** from the top bar or any worktree: live, as a candidate beside the live version, or to a preview of the worktree's own.
 - **Worktrees in one click.** Each one gets its own branch, folder and agent conversation.
 - **A queue of tasks per worktree.** Tasks run one after another in the background, continuing the same agent conversation (Claude Code, Codex, OpenCode, or any CLI you add). They keep running after you close grove.
 - **Default tasks that run for you**: when a worktree is created, before or after each prompt, and when the queue is done (commit → push → watch CI). If CI fails, grove can hand the failure to the agent, let it fix it, and run the end tasks again.
@@ -64,6 +66,8 @@ The first time, grove asks which coding agent you use. After that:
 | Run / pause / stop the queue | **▶ Run** · **⏸ Pause** · **■ Stop** | `r` `p` `x` |
 | Talk to a worktree's agent yourself | **Open …** (continues the queue's conversation) | `o` |
 | Shell / editor in the worktree | **$ Shell** · **✎ Editor** | `t` `e` |
+| Deploy to Alf | **▟▙ alf** (top bar) · **▟▙ Deploy** (a worktree) | |
+| Leave the terminal panel | click outside it | ctrl+] |
 | Pin to the top | **📌 Pin** | `P` |
 | Default tasks, default agent | **⚙ Settings** | `s` |
 
@@ -83,12 +87,34 @@ grove update                                     # install the newest grove
 
 ## Chats
 
-The **Chats** list above the worktrees is for talking to an agent directly, outside any queue: setting up MCP servers with `/mcp`, running `!` shell commands, asking about the code. A chat opens the agent in the main checkout exactly as you'd start it yourself, and you come back to grove when you exit it. With no chats yet, the list shows one for your default agent; clicking it creates it.
+The **Chats** list above the worktrees is for talking to an agent directly, outside any queue: setting up MCP servers with `/mcp`, running `!` shell commands, asking about the code. A chat opens the agent in the main checkout exactly as you'd start it yourself, in a terminal panel inside grove. With no chats yet, the list shows one for your default agent; clicking it creates it.
 
 - **Claude Code**: each chat keeps its own conversation (grove starts it with `--session-id` and reopens it with `--resume`).
 - **Codex and OpenCode**: a chat starts fresh the first time, then continues the latest conversation in the main checkout (`codex resume --last`, `opencode --continue`).
 
 **⋯** (or a right click) on a chat renames it, moves it to another agent, starts a new conversation in it, or removes it from the list. The conversation itself stays in the agent's history. The list is kept in `.git/grove/chats.json`.
+
+## The terminal panel
+
+Chats, **Open …** in a worktree, **Shell** and terminal editors open in a panel inside grove: a real terminal (a pseudo-terminal, drawn with [pyte](https://github.com/selectel/pyte)), so the agent runs exactly as it would in your own terminal.
+
+- Every key goes to the program while the panel has focus, including ctrl+c, ctrl+p and ctrl+q. Click outside it or press **ctrl+]** to get back to grove.
+- Sessions keep running when you open something else. A green dot on a chat (and **● Claude Code** on a worktree's button) means it's still going; click it to come back.
+- Scroll up for earlier output. Full-screen programs get the wheel as they would in a terminal.
+- **■ Stop** ends the program, **↻ Restart** starts it again (a chat picks its conversation back up), **✕ Close** ends it and closes the page. Quitting grove ends them all, after asking.
+
+Prefer the agent in your own terminal? Set `open_mode` in config.toml (below).
+
+## Deploy to Alf
+
+With [Alf's CLI](https://runalf.com/docs/cli) installed, **▟▙ alf** in the top bar deploys the checkout on screen, and **▟▙ Deploy** in a worktree deploys that worktree: its branch, with uncommitted changes. grove finds the app's `alf.toml` (asking which, if there are several) and runs `alf deploy` in the terminal panel, so you see the build and can answer alf's questions.
+
+- **Live**: build it and put it live.
+- **Candidate**: start the new version beside the live one (`--candidate`). Try it, then promote or discard it in the dashboard (**Dashboard ↗**).
+- **Preview**: a copy of the project with its own address (`--preview`), named after the branch. This is the default for a worktree.
+- **Plan only**: show what a deploy would change, and stop.
+
+With no `alf.toml` yet, grove offers **Launch on Alf** (`alf launch`).
 
 ## How the queue runs
 
@@ -133,9 +159,9 @@ Toggle them by clicking their dot in Settings. Edit, add, reorder, or limit them
 - where worktrees go (default `../<repo>.worktrees/<name>`), and the branch prefix
 - autostart (on by default: adding a task to an idle worktree starts it), notifications, editor
 - `check_updates` (on by default): grove asks GitHub for newer commits at most every 6 hours and shows **↑ Update** when there are some. Nothing else is sent.
-- `open_mode`: how **Open** works. `auto` uses a new tmux window inside tmux and otherwise hands this terminal to the agent until you exit. `terminal` opens a new macOS Terminal or iTerm window.
+- `open_mode`: where chats, **Open**, **Shell** and deploys run. `auto` is the terminal panel inside grove. `suspend` hands this terminal to the program until you exit it, `tmux` opens a tmux window, and `terminal` a new macOS Terminal or iTerm window.
 
-On Windows, shell tasks run in Git Bash, so the default tasks work as written. **Open** hands this terminal to the agent; set `open_mode = "terminal"` to get a new console window instead. Agents installed through npm are `.cmd` shims, so grove sends them the prompt on stdin (`stdin_prompt` in config.toml), which keeps `&` and `|` in a prompt from reaching `cmd.exe`.
+On Windows, shell tasks run in Git Bash, so the default tasks work as written. The terminal panel uses Windows' ConPTY (through pywinpty); set `open_mode = "terminal"` to get a new console window instead. Agents installed through npm are `.cmd` shims, so grove sends them the prompt on stdin (`stdin_prompt` in config.toml), which keeps `&` and `|` in a prompt from reaching `cmd.exe`.
 
 Agent permissions: queued Claude Code prompts run with `--permission-mode auto`. Codex runs with the `workspace-write` sandbox, and OpenCode with its own defaults. Change the `run` and `run_continue` lines to give agents more or less freedom.
 
@@ -151,6 +177,10 @@ src/grove/
   store.py        per-worktree queue state (JSON + file locks)
   chats.py        the Chats list and the command that opens each chat
   update.py       is there a newer grove, and installing it (_build.py: the installed commit)
+  term.py         a program on a pseudo-terminal, its screen kept by pyte (the terminal panel)
+  alf.py          deploying with Alf's CLI
+  tui/terminal.py the terminal panel widget: drawing, keys, paste, mouse, scrollback
+  tui/deploy.py   the Alf logo and the deploy dialog
   runner.py       background queue runner (one detached process per worktree)
   actions.py      what the buttons do, independent of the UI
   formatters.py   readable output for Claude's stream-json

@@ -178,10 +178,12 @@ class ChatRow(Static):
             super().__init__()
             self.chat_id = chat_id
 
-    def __init__(self, chat_id: str | None, name: str, agent_label: str, last: bool) -> None:
-        super().__init__(classes="chat-row", id=f"chat-{chat_id or 'first'}")
+    def __init__(self, chat_id: str | None, name: str, agent_label: str, last: bool,
+                 running: bool = False, current: bool = False) -> None:
+        super().__init__(classes="chat-row" + (" -current" if current else ""), id=f"chat-{chat_id or 'first'}")
+        self.running = running
         self.chat_id = chat_id
-        self.tooltip = "Open this chat  ·  ⋯ for options"
+        self.tooltip = ("Running in grove: click to show it" if running else "Open this chat") + "  ·  ⋯ for options"
         grid = Table.grid(expand=True)
         grid.add_column(width=2, no_wrap=True)
         grid.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
@@ -189,7 +191,8 @@ class ChatRow(Static):
         title = Text(name, style=FG)
         if name != agent_label:
             title.append(f"  {agent_label}", style=FAINT)
-        grid.add_row(Text("❯", style=f"bold {PRIMARY if last else MUTED}"), title, Text("⋯", style=MUTED))
+        glyph = Text("●", style=f"bold {SUCCESS}") if running else Text("❯", style=f"bold {PRIMARY if last else MUTED}")
+        grid.add_row(glyph, title, Text("⋯", style=MUTED))
         self.update(grid)
 
     def on_click(self, event) -> None:

@@ -86,6 +86,7 @@ Button.chip {
     padding: 0 1;
     border-left: blank;
     &:hover { background: $panel; }
+    &.-current { background: $primary 14%; }
 }
 #wt-count { margin: 1 0 1 0; padding: 0 1; }
 
@@ -334,3 +335,28 @@ SettingsScreen { background: $background; }
 }
 #defaults-left .buttons { height: auto; margin-top: 1; }
 #defaults-left .buttons Button { margin-left: 0; margin-right: 1; }
+
+/* ---------------------------------------------------------------- terminal panel */
+
+#term { height: 100%; padding: 1 0 0 0; }
+#term-head { height: 1; padding: 0 1 0 2; margin-bottom: 1; }
+#term-state { width: auto; }
+#term-hint { width: auto; color: $foreground 35%; padding-right: 1; }
+#term-head Button.chip { margin-left: 1; margin-right: 0; }
+#term-stack { height: 1fr; padding: 0 0 0 1; }
+Screen.-in-term Footer { display: none; }
+
+/* ---------------------------------------------------------------- alf */
+
+#deploy-head { height: 6; margin-bottom: 1; }
+#alf-logo { width: 29; height: 6; }
+#deploy-title { width: 1fr; height: 6; padding-top: 2; }
+#alf-app { margin: 0 0 1 0; }
+#alf-mode { layout: horizontal; width: 100%; height: auto; border: none; background: transparent; padding: 0; }
+#alf-mode RadioButton { width: auto; margin-right: 2; background: transparent; }
+#alf-mode-help { height: 2; margin: 0 0 1 1; }
+#alf-config { margin-bottom: 1; }
+#alf-deploy { width: 17; }
+#alf-mode > RadioButton.-selected { background: transparent; }
+#alf-mode:focus > RadioButton.-selected { background: $primary 20%; }
+#help-body { height: auto; max-height: 70vh; }

@@ -143,7 +143,8 @@ class ChatScreen(ModalScreen[tuple[str, str, str] | None]):
             yield Static(
                 self.info
                 or "The agent as you'd run it yourself, in the main checkout. Its own commands work there, "
-                "like /mcp or ! for a shell command. Exit it to come back to grove.",
+                "like /mcp or ! for a shell command. It runs inside grove and keeps running while "
+                "you look at something else (ctrl+] leaves it).",
                 classes="message muted",
             )
             with Grid(classes="two-col"):
@@ -770,6 +771,12 @@ class HelpScreen(ModalScreen[None]):
 had started the agent yourself: /mcp, ! shell commands and the rest all work.
 Click one to open it, + for another, ⋯ to rename, start over or remove one.
 
+Chats, Open, Shell and deploys run in a [b]terminal panel[/b] inside grove. Every key
+goes to the program there; click outside it or press ctrl+] to come back.
+
+[b]▟▙ alf[/b] (top bar) and [b]▟▙ Deploy[/b] (a worktree) deploy to Alf: live, as a
+candidate, or to a preview of the worktree's own.
+
 [b]↑ Update[/b] shows up top right when a newer grove is out.
 
 [b]Worktrees[/b] are below. Click one to open it. ★ pinned ones stay on top.
@@ -793,7 +800,8 @@ conversation so you can take over.
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog", classes="wide"):
             yield Label("How grove works", classes="title")
-            yield Static(self.TEXT, markup=True)
+            with VerticalScroll(id="help-body"):
+                yield Static(self.TEXT, markup=True)
             with Horizontal(classes="buttons"):
                 yield Button("Got it", id="ok", variant="primary")
 

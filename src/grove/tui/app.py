@@ -12,6 +12,7 @@ from pathlib import Path
 
 from rich.text import Text
 from textual import on, work
+from textual.actions import SkipAction
 from textual.app import App, ComposeResult, SuspendNotSupported
 from textual.binding import Binding
 from textual.css.query import NoMatches
@@ -30,7 +31,7 @@ from textual.widgets import (
     TabPane,
 )
 
-from .. import actions, chats, compat, config, git, runner, update
+from .. import actions, alf, chats, compat, config, git, runner, term, update
 from ..chats import Chats
 from ..config import load_default_tasks, load_settings
 from ..store import DONE, FAILED, PENDING, RUNNING, SKIPPED, Store, WtState
@@ -48,6 +49,8 @@ from .screens import (
 from .theme import BRAND, ERROR, ERROR_BG, FAINT, GROVE_THEME, MUTED, NEUTRAL_BG, PRIMARY, PRIMARY_BG, RUNNING_BG, STAR
 from .theme import RUNNING as AMBER
 from .splash import SplashScreen
+from .deploy import DeployScreen, mark as alf_mark
+from .terminal import TerminalView
 from .widgets import PIN, ChatRow, TaskItem, WorktreeItem, WtCard, WtView, pill
 
 KIND_SHORT = [("Prompt", "prompt"), ("Shell", "shell")]
@@ -105,6 +108,9 @@ class GroveApp(App[None]):
         self.store = Store(repo.state_root)
         self.chats = Chats(repo.state_root)
         self.updates: list[update.Change] = []
+        self.terms: dict[str, TerminalView] = {}
+        self.term_current: str | None = None
+        self._term_n = 0
         self._chat_sig: object = None
         self.wts: list[git.Worktree] = []
         self.states: dict[Path, WtState] = {}
@@ -137,6 +143,8 @@ class GroveApp(App[None]):
             yield Static("", id="pills")
             yield Button("↑ Update", id="btn-update", compact=True, classes="chip success",
                          tooltip="A newer grove is out")
+            yield Button(alf_mark(), id="btn-alf", compact=True, classes="chip ghost alf",
+                         tooltip="Deploy to Alf: live, as a candidate, or to a preview")
             yield Button("Settings", id="btn-settings", compact=True, classes="chip ghost")
             yield Button("Help", id="btn-help", compact=True, classes="chip ghost")
         with Horizontal(id="body"):
@@ -165,6 +173,22 @@ class GroveApp(App[None]):
                     with VerticalScroll(id="ov-scroll"):
                         yield ItemGrid(id="ov-grid", min_column_width=46, stretch_height=False)
                     yield Hint("", id="ov-hint")
+                with Vertical(id="term"):
+                    with Horizontal(id="term-head"):
+                        yield Label("", id="term-title", classes="page-title")
+                        yield Static("", id="term-state")
+                        yield Static("", classes="spacer")
+                        hint = Static("ctrl+] leaves", id="term-hint")
+                        hint.tooltip = "Click outside or press ctrl+] to get back to grove. Scroll up for earlier output."
+                        yield hint
+                        yield Button("Dashboard ↗", id="term-dashboard", compact=True, classes="chip",
+                                     tooltip="The project in Alf's dashboard: promote or discard a candidate there")
+                        yield Button("↻ Restart", id="term-restart", compact=True, classes="chip")
+                        yield Button("■ Stop", id="term-stop", compact=True, classes="chip danger",
+                                     tooltip="End the program (like closing its terminal window)")
+                        yield Button("✕ Close", id="term-close", compact=True, classes="chip ghost",
+                                     tooltip="End it if it's running, and close this page")
+                    yield Vertical(id="term-stack")
                 with Vertical(id="detail"):
                     with Horizontal(id="title-row"):
                         yield Label("", id="wt-title", classes="page-title")
@@ -183,6 +207,8 @@ class GroveApp(App[None]):
                                      tooltip="Open the agent here, continuing the queue's conversation")
                         yield Button("Shell", id="btn-shell", compact=True, classes="chip")
                         yield Button("Editor", id="btn-editor", compact=True, classes="chip")
+                        yield Button(alf_mark("Deploy"), id="btn-deploy", compact=True, classes="chip",
+                                     tooltip="Deploy this worktree to Alf: to a preview of its own, as a candidate, or live")
                         yield Static("", classes="spacer")
                         yield Button("★ Pin", id="btn-pin", compact=True, classes="chip ghost")
                         yield Button("Remove", id="btn-remove", compact=True, classes="chip ghost danger-hover")
@@ -240,6 +266,8 @@ class GroveApp(App[None]):
         if running:
             self.notify(f"{running} queue(s) already running in the background", timeout=4)
         self.query_one("#btn-update").display = False
+        self.query_one("#btn-alf").display = alf.cli() is not None
+        self.query_one("#btn-deploy").display = alf.cli() is not None
         if self.settings.check_updates:
             self.check_updates()
             self.set_interval(update.CHECK_EVERY, self.check_updates)
@@ -277,6 +305,41 @@ class GroveApp(App[None]):
                 self.exit()
 
         self.push_screen(UpdateScreen(self.updates), done)
+
+    # ------------------------------------------------------------ alf
+
+    def action_deploy(self) -> None:
+        """Deploy the checkout on screen: the worktree open, else the main one."""
+        on_detail = self.query_one("#main", ContentSwitcher).current == "detail"
+        folder = self.current if on_detail and self.current else self.repo.root
+        main = folder == self.repo.root
+        label = f"{folder.name} (main checkout)" if main else f"the worktree {folder.name}"
+
+        def done(result: tuple[Path, list[str], str] | None) -> None:
+            if result:
+                where, argv, title = result
+                self.open_interactive(argv, where, title, f"alf:{where}")
+
+        running = next((k for k, v in self.terms.items() if k.startswith(f"alf:{folder}") and v.alive), None)
+        if running:
+            self.show_term(running)
+            self.notify("A deploy from here is still running", timeout=3)
+            return
+        self.push_screen(DeployScreen(folder, label, mode="live" if main else "preview"), done)
+
+    @on(Button.Pressed, "#term-dashboard")
+    def _term_dashboard(self) -> None:
+        if view := self.terms.get(self.term_current or ""):
+            self._open_dashboard(view.cwd)
+
+    @work(thread=True)
+    def _open_dashboard(self, folder: Path) -> None:
+        import webbrowser
+
+        cfg = next((c for c in alf.configs(folder) if c.folder == folder), None)
+        url = alf.dashboard_url(cfg)
+        webbrowser.open(url)
+        self.call_from_thread(self.notify, f"Opened {url}", timeout=3)
 
     # ------------------------------------------------------------ default agent
 
@@ -412,14 +475,18 @@ class GroveApp(App[None]):
         items = self.chats.list()
         last = max(items, key=lambda c: c.opened).id if any(c.opened for c in items) else None
         default = self.settings.agent(None)
-        sig = [(c.id, c.name, c.agent, c.id == last) for c in items] or [("first", default.key)]
+        def state(c) -> tuple[bool, bool]:
+            key = f"chat:{c.id}"
+            return key in self.terms and self.terms[key].alive, self._term_shown() == key
+
+        sig = [(c.id, c.name, c.agent, c.id == last, *state(c)) for c in items] or [("first", default.key)]
         if sig == self._chat_sig:
             return
         self._chat_sig = sig
         box = self.query_one("#chat-list", Vertical)
         await box.remove_children()
         if items:
-            rows = [ChatRow(c.id, c.name, self.settings.agent(c.agent).label, c.id == last) for c in items]
+            rows = [ChatRow(c.id, c.name, self.settings.agent(c.agent).label, c.id == last, *state(c)) for c in items]
         else:
             rows = [ChatRow(None, default.label, default.label, True)]
         await box.mount_all(rows)
@@ -442,7 +509,7 @@ class GroveApp(App[None]):
             sig = (v, selected, self.frame if v.running else 0)
             if self._changed(item, sig):
                 item.show(v, self.frame, selected)
-        self.query_one("#btn-overview").set_class(not on_detail, "-current")
+        self.query_one("#btn-overview").set_class(self.query_one("#main", ContentSwitcher).current == "overview", "-current")
 
     async def update_overview(self) -> None:
         order = self.ordered()
@@ -516,7 +583,8 @@ class GroveApp(App[None]):
         alive = self.alive[path]
         wt = next(w for w in self.wts if w.path == path)
 
-        header_sig = (v, st.agent, st.session, alive, st.paused)
+        open_here = (t := self.terms.get(f"agent:{path}")) is not None and t.alive
+        header_sig = (v, st.agent, st.session, alive, st.paused, open_here)
         if header_sig != self._header_sig:
             self._header_sig = header_sig
             title = self.query_one("#wt-title", Label)
@@ -545,7 +613,10 @@ class GroveApp(App[None]):
             self.query_one("#btn-pin", Button).label = "★ Unpin" if v.pinned else "★ Pin"
             self.query_one("#btn-remove", Button).disabled = wt.is_main
             agent = self.settings.agents.get(st.agent) or self.settings.agent(None)
-            self.query_one("#btn-chat", Button).label = f"Open {agent.label}"
+            chat_btn = self.query_one("#btn-chat", Button)
+            chat_btn.label = f"● {agent.label}" if open_here else f"Open {agent.label}"
+            chat_btn.tooltip = ("Running in grove: show it" if open_here
+                                else "Open the agent here, continuing the queue's conversation")
             self.query_one("#btn-new-chat", Button).disabled = not st.session
 
         await self.update_queue(path, st, alive)
@@ -765,6 +836,9 @@ class GroveApp(App[None]):
         path = self._need_current()
         if path is None:
             return
+        key = f"agent:{path}"
+        if self.show_term(key):
+            return
         st = self.store.load(path)
         agent = self.settings.agents.get(st.agent) or self.settings.agent(None)
         cmd = agent.resume if st.session else agent.interactive
@@ -775,7 +849,7 @@ class GroveApp(App[None]):
                 if choice == "pause":
                     runner.stop(self.repo, path)
                 if choice in ("pause", "anyway"):
-                    self.open_interactive(argv, path, f"{agent.label} · {path.name}")
+                    self.open_interactive(argv, path, f"{agent.label} · {path.name}", key)
 
             self.push_screen(
                 ConfirmScreen(
@@ -787,7 +861,141 @@ class GroveApp(App[None]):
                 chosen,
             )
         else:
-            self.open_interactive(argv, path, f"{agent.label} · {path.name}")
+            self.open_interactive(argv, path, f"{agent.label} · {path.name}", key)
+
+    # ------------------------------------------------------------ terminal panel
+
+    def _term_shown(self) -> str | None:
+        if self.query_one("#main", ContentSwitcher).current != "term":
+            return None
+        return self.term_current
+
+    def open_panel(self, key: str, argv: list[str], cwd: Path, label: str) -> None:
+        old = self.terms.get(key)
+        if old is not None and old.alive:
+            self.show_term(key)
+            return
+        if old is not None:
+            old.remove()
+        self._term_n += 1
+        view = TerminalView(key, argv, cwd, label, id=f"term-{self._term_n}")
+        self.terms[key] = view
+        view.display = False
+        self.query_one("#term-stack", Vertical).mount(view)
+        self.show_term(key)
+
+    def show_term(self, key: str) -> bool:
+        """Bring up a session's page. False if there's no such session running."""
+        view = self.terms.get(key)
+        if view is None or not (view.alive or view.session is None):
+            return False
+        for k, v in self.terms.items():
+            v.display = k == key
+        self.term_current = key
+        self.query_one("#main", ContentSwitcher).current = "term"
+        self._term_head()
+        self.call_after_refresh(view.focus)
+        self._chat_sig = None
+        self.call_later(self.tick)
+        return True
+
+    def _term_head(self) -> None:
+        view = self.terms.get(self.term_current or "")
+        if view is None:
+            return
+        self.query_one("#term-title", Label).update(view.label)
+        if view.alive or view.session is None:
+            state = Text("  ● running", style=f"{BRAND}")
+        elif view.error:
+            state = Text(f"  {view.error}", style=ERROR)
+        else:
+            code = view.session.exit_code if view.session else None
+            state = Text(f"  ended{'' if not code else f' (exit code {code})'}", style=MUTED)
+        self.query_one("#term-state", Static).update(state)
+        self.query_one("#term-restart").display = not view.alive and view.session is not None
+        self.query_one("#term-stop").display = view.alive or (view.session is None and not view.error)
+        self.query_one("#term-dashboard").display = view.key.startswith("alf:")
+        self.query_one("#term-restart", Button).label = "↻ Again" if view.key.startswith("alf:") else "↻ Restart"
+
+    def close_term(self, key: str) -> None:
+        view = self.terms.pop(key, None)
+        if view is None:
+            return
+        view.terminate()
+        view.remove()
+        if self.term_current == key:
+            self.term_current = None
+            if self.query_one("#main", ContentSwitcher).current == "term":
+                self.action_overview()
+        self._chat_sig = None
+
+    @on(TerminalView.Exited)
+    def _term_exited(self, event: TerminalView.Exited) -> None:
+        if event.view.key == self.term_current:
+            self._term_head()
+        self._chat_sig = None
+        self.call_later(self.tick)
+
+    @on(TerminalView.Leave)
+    def _term_leave(self) -> None:
+        self.query_one("#wt-list", ListView).focus()
+
+    @on(Button.Pressed, "#term-restart")
+    def _term_restart(self) -> None:
+        key = self.term_current or ""
+        view = self.terms.get(key)
+        if view is None:
+            return
+        if key.startswith("chat:"):
+            self.open_chat(key.removeprefix("chat:"))  # works out start or resume again
+        else:
+            self.open_panel(key, view.argv, view.cwd, view.label)
+
+    @on(Button.Pressed, "#term-stop")
+    def _term_stop(self) -> None:
+        if view := self.terms.get(self.term_current or ""):
+            view.terminate()
+
+    @on(Button.Pressed, "#term-close")
+    def _term_close(self) -> None:
+        if self.term_current:
+            self.close_term(self.term_current)
+
+    def on_descendant_focus(self, event) -> None:
+        self.screen.set_class(isinstance(event.widget, TerminalView), "-in-term")
+
+    def action_command_palette(self) -> None:
+        if isinstance(self.focused, TerminalView):
+            raise SkipAction()  # ctrl+p belongs to the program in the terminal
+        super().action_command_palette()
+
+    async def action_quit(self) -> None:
+        if isinstance(self.focused, TerminalView):
+            raise SkipAction()  # so does ctrl+q
+        running = [v for v in self.terms.values() if v.alive]
+        if not running:
+            self.exit()
+            return
+
+        def chosen(choice: str | None) -> None:
+            if choice == "quit":
+                self.exit()
+
+        n = len(running)
+        self.push_screen(
+            ConfirmScreen(
+                "Quit grove?",
+                f"{n} terminal{'s are' if n != 1 else ' is'} still running in grove "
+                f"({', '.join(v.label for v in running[:3])}{'…' if n > 3 else ''}). Quitting ends "
+                f"{'them' if n != 1 else 'it'}. Agents keep their conversations, so a chat picks up where it was.",
+                [("quit", "Quit", "error")],
+            ),
+            chosen,
+        )
+
+    def on_unmount(self) -> None:
+        for view in self.terms.values():
+            view.terminate()
 
     # ------------------------------------------------------------ chats
 
@@ -808,6 +1016,8 @@ class GroveApp(App[None]):
         chat = self.chats.get(chat_id)
         if chat is None:
             return
+        if self.show_term(f"chat:{chat.id}"):
+            return
         agent = self.settings.agent(chat.agent)
         if not config.agent_installed(agent):
             self.notify(f"{agent.label} isn't installed (or isn't on your PATH)", severity="error")
@@ -815,7 +1025,8 @@ class GroveApp(App[None]):
         argv = chats.command(agent, chat)
         self.chats.opened(chat.id)
         self._chat_sig = None
-        self.open_interactive(argv, self.repo.root, f"{agent.label} · {chat.name}")
+        label = agent.label if chat.name == agent.label else f"{agent.label} · {chat.name}"
+        self.open_interactive(argv, self.repo.root, label, f"chat:{chat.id}")
         self.call_later(self.tick)
 
     @on(ChatRow.Open)
@@ -840,10 +1051,13 @@ class GroveApp(App[None]):
                 return
             action, name, agent = result
             if action == "remove":
+                self.close_term(f"chat:{chat.id}")
                 self.chats.remove(chat.id)
                 self.notify(f"Removed “{chat.name}”. Its conversation stays in {label}'s history.", timeout=4)
             else:
                 self.chats.update(chat.id, name, agent)
+                if action == "fresh" or agent != chat.agent:
+                    self.close_term(f"chat:{chat.id}")
                 if action == "fresh":
                     self.chats.new_conversation(chat.id)
                 if action in ("open", "fresh"):
@@ -862,16 +1076,20 @@ class GroveApp(App[None]):
 
     def action_shell(self) -> None:
         if path := self._need_current():
-            self.open_interactive(compat.user_shell(), path, f"shell · {path.name}")
+            if not self.show_term(f"shell:{path}"):
+                self.open_interactive(compat.user_shell(), path, f"shell · {path.name}", f"shell:{path}")
 
     def action_editor(self) -> None:
         if path := self._need_current():
             self.open_editor(path)
 
-    def open_interactive(self, argv: list[str], cwd: Path, label: str) -> None:
+    def open_interactive(self, argv: list[str], cwd: Path, label: str, key: str | None = None) -> None:
         argv = compat.resolve_exe(argv)
         mode = self.settings.open_mode
-        if mode == "auto":
+        if mode in ("auto", "panel") and term.supported():
+            self.open_panel(key or f"run:{cwd}:{label}", argv, cwd, label)
+            return
+        if mode in ("auto", "panel"):
             mode = "tmux" if os.environ.get("TMUX") else "suspend"
         if mode == "tmux" and shutil.which("tmux"):
             subprocess.run(["tmux", "new-window", "-c", str(cwd), "-n", label[:30], shlex.join(argv)])
@@ -936,7 +1154,7 @@ class GroveApp(App[None]):
             except FileNotFoundError:
                 self.notify(f"Editor not found: {argv[0]}", severity="error")
         else:
-            self.open_interactive(argv, path if path.is_dir() else path.parent, "editor")
+            self.open_interactive(argv, path if path.is_dir() else path.parent, f"{Path(argv[0]).stem} · {path.name}")
 
     def action_remove_worktree(self) -> None:
         path = self._need_current()
@@ -1171,6 +1389,8 @@ class GroveApp(App[None]):
             "btn-remove": self.action_remove_worktree,
             "btn-add-chat": self.action_new_chat,
             "btn-update": self.action_update,
+            "btn-alf": self.action_deploy,
+            "btn-deploy": self.action_deploy,
         }
         fn = handlers.get(event.button.id or "")
         if fn:

@@ -88,7 +88,7 @@ async def test_chats_in_the_sidebar(env):
     repo = git.find_repo(env.root)
     app = GroveApp(repo)
     opened: list[tuple[list[str], str]] = []
-    app.open_interactive = lambda argv, cwd, label: opened.append((argv, label))  # type: ignore[method-assign]
+    app.open_interactive = lambda argv, cwd, label, key=None: opened.append((argv, label))  # type: ignore[method-assign]
     async with app.run_test(size=(140, 40)) as pilot:
         # with no chats yet, one row for the default agent stands in for the first
         assert await wait_for(pilot, lambda: len(app.query(ChatRow)) == 1)
@@ -96,7 +96,7 @@ async def test_chats_in_the_sidebar(env):
 
         await click(pilot, "#chat-first", offset=(4, 0))
         assert await wait_for(pilot, lambda: len(opened) == 1)
-        assert opened[-1] == (["true"], "Fake · Fake")
+        assert opened[-1] == (["true"], "Fake")
         first = app.chats.list()[0]
         assert await wait_for(pilot, lambda: bool(app.query(f"#chat-{first.id}")))
 
@@ -122,4 +122,4 @@ async def test_chats_in_the_sidebar(env):
         # "c" reopens the chat used last
         await pilot.press("c")
         assert await wait_for(pilot, lambda: len(opened) == 3)
-        assert opened[-1][1] == "Fake · Fake"
+        assert opened[-1][1] == "Fake"
