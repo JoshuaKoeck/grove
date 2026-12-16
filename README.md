@@ -1,0 +1,136 @@
+# grove 🌳
+
+[![CI](https://github.com/JoshuaKoeck/grove/actions/workflows/ci.yml/badge.svg)](https://github.com/JoshuaKoeck/grove/actions/workflows/ci.yml)
+
+A mouse-friendly terminal app for working with coding agents across git worktrees.
+
+- **Worktrees in one click.** Each one gets its own branch, folder and agent chat.
+- **A queue of tasks per worktree.** Tasks run one after another in the background, continuing the same agent conversation (Claude Code, Codex, OpenCode, or any CLI you add). They keep running after you close grove.
+- **Default tasks that run for you**: when a worktree is created, before or after each prompt, and when the queue is done (commit → push → watch CI). If CI fails, grove can hand the failure to the agent, let it fix it, and run the end tasks again.
+- **Overview page**: one look shows what every worktree is doing now and what's next.
+- **Pin** the worktrees you care about to the top.
+- **Pick your default agent once**, the first time you open it.
+- Works on macOS, Linux and Windows.
+
+![Overview](docs/overview.svg)
+
+## Install
+
+**macOS / Linux**
+
+```bash
+curl -LsSf https://raw.githubusercontent.com/JoshuaKoeck/grove/main/install.sh | sh
+```
+
+**Windows** (PowerShell)
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/JoshuaKoeck/grove/main/install.ps1 | iex"
+```
+
+Both install [uv](https://docs.astral.sh/uv/) if you don't have it, then grove. uv also downloads Python if needed, so all you need beforehand is git (on Windows: [Git for Windows](https://git-scm.com/download/win), whose Git Bash runs the shell tasks). Run the same line again to update.
+
+Already have uv or pipx? `uv tool install git+https://github.com/JoshuaKoeck/grove` or `pipx install git+https://github.com/JoshuaKoeck/grove`.
+
+For development: `python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .venv/bin/pytest`.
+
+## Use
+
+```bash
+cd your-repo
+grove
+```
+
+The first time, grove asks which coding agent you use. After that:
+
+| Do this | Mouse | Key |
+| --- | --- | --- |
+| See everything | **▦ Overview** (top left) | `v` |
+| New worktree | **+ New worktree** | `n` |
+| Open a worktree | click it in the sidebar or on the overview | ↑↓ Enter |
+| Add a task | type in the box at the bottom, press Enter (**⤢** for a long one) | `a` |
+| Add a task to any worktree | the bar at the top of the overview | `a` on the overview |
+| Run / pause / stop the queue | **▶ Run** · **⏸ Pause** · **■ Stop** | `r` `p` `x` |
+| Talk to the agent yourself | **💬 Open …** (continues the queue's conversation) | `o` |
+| Shell / editor in the worktree | **$ Shell** · **✎ Editor** | `t` `e` |
+| Pin to the top | **📌 Pin** | `P` |
+| Default tasks, default agent | **⚙ Settings** | `s` |
+
+![A worktree with its queue and live output](docs/worktree.svg)
+
+Click a task to see its output. **⟲ Follow running** goes back to live output. The **Changes** tab shows the worktree's diff against the branch it started from.
+
+From the shell:
+
+```bash
+grove add "Add rate limiting to the API"        # queue in the worktree you're in
+grove add -w login-page --shell "npm test"      # a shell task in another worktree
+grove ls                                         # every worktree and its queue
+grove config                                     # where the config files are
+```
+
+## How the queue runs
+
+For each prompt you add, grove runs:
+
+```
+[before each prompt defaults] → your prompt → [after each prompt defaults]
+```
+
+When nothing is left, the **when the queue is done** defaults run once, for example Push → Watch CI. Add more work later and they run again.
+
+The first prompt in a worktree starts a conversation. Later prompts continue it (`claude -p --continue`, `codex exec resume --last`, `opencode run --continue`). **↺ New chat** makes the next prompt start fresh. **💬 Open** resumes the same conversation interactively, so you can take over.
+
+If a task fails, grove does what its **If it fails** setting says:
+
+- **Stop the queue** (the default). Fix it, then **↻ Retry** or **⤼ Skip**.
+- **Keep going.**
+- **Ask the agent to fix it, then retry.** grove sends the agent the command and the end of its output. After the fix, the end tasks run again from the top, up to the number of attempts you set. The built-in **Watch CI** default works this way: `grove ci-wait` waits for the GitHub Actions runs on the pushed commit and prints the failed jobs' logs.
+
+You get a desktop notification when a queue finishes or stops on a failure.
+
+## Default tasks out of the box
+
+| When | Task | On |
+| --- | --- | --- |
+| worktree created | Install dependencies (pnpm / yarn / npm / uv) | off |
+| worktree created | Copy `.env*` files from the main checkout | off |
+| after each prompt | Commit (`git add -A && git commit -m "<task>"`) | on |
+| queue done | Push (skipped if there's no `origin`) | on |
+| queue done | Watch CI (`grove ci-wait`, asks the agent to fix failures, 3 tries) | on |
+| queue done | Open pull request (`gh pr create --fill`) | off |
+
+![Settings](docs/settings.svg)
+
+Toggle them by clicking their dot in Settings. Edit, add, reorder, or limit them to one repo there too. Shell tasks get `$GROVE_BRANCH`, `$GROVE_BASE`, `$GROVE_REPO`, `$GROVE_WORKTREE`, `$GROVE_NAME` and `$GROVE_TASK`.
+
+## Configuration
+
+`~/.config/grove/config.toml` is created on first run, with comments. It holds:
+
+- the agents: the commands for interactive use, for a first queued prompt, and for continuing one
+- where worktrees go (default `../<repo>.worktrees/<name>`), and the branch prefix
+- autostart (on by default: adding a task to an idle worktree starts it), notifications, editor
+- `open_mode`: how **Open** works. `auto` uses a new tmux window inside tmux and otherwise hands this terminal to the agent until you exit. `terminal` opens a new macOS Terminal or iTerm window.
+
+On Windows, shell tasks run in Git Bash, so the default tasks work as written. **Open** hands this terminal to the agent; set `open_mode = "terminal"` to get a new console window instead. Agents installed through npm are `.cmd` shims, so grove sends them the prompt on stdin (`stdin_prompt` in config.toml), which keeps `&` and `|` in a prompt from reaching `cmd.exe`.
+
+Agent permissions: queued Claude Code prompts run with `--permission-mode auto`. Codex runs with the `workspace-write` sandbox, and OpenCode with its own defaults. Change the `run` and `run_continue` lines to give agents more or less freedom.
+
+Default tasks are kept in `~/.config/grove/tasks.toml` (all repos) and `.git/grove/tasks.toml` (one repo). Queue state and logs are in `.git/grove/`, so nothing is ever committed.
+
+## Layout
+
+```
+src/grove/
+  cli.py          entry point and grove add / ls / ci-wait / config
+  config.py       settings, agents, default tasks
+  git.py          worktree and status helpers
+  store.py        per-worktree queue state (JSON + file locks)
+  runner.py       background queue runner (one detached process per worktree)
+  actions.py      what the buttons do, independent of the UI
+  formatters.py   readable output for Claude's stream-json
+  ci.py           grove ci-wait
+  tui/            the Textual app: app.py, screens.py, widgets.py, app.tcss
+tests/            queue logic, background runner, and UI flows (headless)
+```

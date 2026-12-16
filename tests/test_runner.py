@@ -1,0 +1,251 @@
+import time
+from pathlib import Path
+
+from grove import actions, config, git, runner
+from grove.formatters import ClaudeStream
+from grove.store import Store
+
+
+def setup(env, name="feat"):
+    repo = git.find_repo(env.root)
+    settings = config.load_settings()
+    path = actions.create_worktree(repo, settings, name, base="main", agent="fake")
+    return repo, settings, path, Store(repo.state_root)
+
+
+def statuses(store, path):
+    return [(t.title, t.status) for t in store.load(path).tasks]
+
+
+def test_defaults_wrap_each_prompt_and_run_at_end(env):
+    env.tasks(
+        """
+        [[task]]
+        name = "setup"
+        when = "on_create"
+        kind = "shell"
+        run = "echo setup > setup.txt"
+        [[task]]
+        name = "before"
+        when = "before_each"
+        kind = "shell"
+        run = "echo before"
+        [[task]]
+        name = "commit"
+        when = "after_each"
+        kind = "shell"
+        run = "echo \\"$GROVE_TASK\\" >> commits.txt"
+        [[task]]
+        name = "push"
+        when = "at_end"
+        kind = "shell"
+        run = "echo pushed > pushed.txt"
+        [[task]]
+        name = "disabled"
+        when = "at_end"
+        kind = "shell"
+        run = "exit 1"
+        enabled = false
+        """
+    )
+    repo, settings, path, store = setup(env)
+    actions.add_task(repo, settings, path, "prompt", "first job", start=False)
+    actions.add_task(repo, settings, path, "prompt", "second job", start=False)
+    runner.run(repo.root, path)
+
+    assert statuses(store, path) == [
+        ("setup", "done"),
+        ("before", "done"),
+        ("first job", "done"),
+        ("commit", "done"),
+        ("before", "done"),
+        ("second job", "done"),
+        ("commit", "done"),
+        ("push", "done"),
+    ]
+    calls = (path / "agent_calls.txt").read_text().splitlines()
+    assert calls == ["fresh: first job", "continue: second job"]
+    assert (path / "commits.txt").read_text().splitlines() == ["first job", "second job"]
+    st = store.load(path)
+    assert st.session and not st.needs_at_end and st.last_event == "done"
+
+    # adding more work later runs the end tasks again
+    actions.add_task(repo, settings, path, "prompt", "third job", start=False)
+    runner.run(repo.root, path)
+    assert [t for t, _ in statuses(store, path)][-4:] == ["before", "third job", "commit", "push"]
+
+
+def test_failure_stops_queue(env):
+    repo, settings, path, store = setup(env)
+    actions.add_task(repo, settings, path, "shell", "exit 3", start=False)
+    actions.add_task(repo, settings, path, "prompt", "never runs", start=False)
+    runner.run(repo.root, path)
+    st = store.load(path)
+    assert [t.status for t in st.tasks] == ["failed", "pending"]
+    assert st.tasks[0].exit_code == 3
+    assert st.paused and st.last_event == "failed"
+    assert "exit code 3" in store.log_path(path, st.tasks[0].id).read_text()
+
+    # retry clears the pause and runs it again (it still fails)
+    actions.skip(store, path, st.tasks[0].id)
+    with store.edit(path) as s:
+        s.paused = False
+    runner.run(repo.root, path)
+    assert [t.status for t in store.load(path).tasks] == ["skipped", "done"]
+
+
+def test_fix_loop_reruns_end_tasks_until_green(env):
+    env.tasks(
+        """
+        [[task]]
+        name = "push"
+        when = "at_end"
+        kind = "shell"
+        run = "echo push"
+        [[task]]
+        name = "ci"
+        when = "at_end"
+        kind = "shell"
+        run = "test -f fixed.txt || { echo 'tests failed: boom'; exit 1; }"
+        on_fail = "fix"
+        max_fixes = 2
+        """
+    )
+    repo, settings, path, store = setup(env)
+    (path / ".can_fix").write_text("")
+    actions.add_task(repo, settings, path, "prompt", "build it", start=False)
+    runner.run(repo.root, path)
+    st = store.load(path)
+    assert [(t.title, t.status) for t in st.tasks] == [
+        ("build it", "done"),
+        ("push", "done"),
+        ("ci", "failed"),
+        ("Fix: ci", "done"),
+        ("push", "done"),
+        ("ci", "done"),
+    ]
+    fix = st.tasks[3]
+    assert "tests failed: boom" in fix.text and fix.group == "fix"
+    assert not st.paused
+
+
+def test_fix_gives_up_after_max(env):
+    env.tasks(
+        """
+        [[task]]
+        name = "ci"
+        when = "at_end"
+        kind = "shell"
+        run = "exit 1"
+        on_fail = "fix"
+        max_fixes = 2
+        """
+    )
+    repo, settings, path, store = setup(env)
+    actions.add_task(repo, settings, path, "prompt", "build it", start=False)
+    runner.run(repo.root, path)
+    st = store.load(path)
+    assert [t.title for t in st.tasks] == ["build it", "ci", "Fix: ci", "ci", "Fix: ci", "ci"]
+    assert st.tasks[-1].status == "failed" and "after 2 fixes" in st.tasks[-1].note
+    assert st.paused
+
+
+def test_agent_failure_and_new_conversation(env):
+    repo, settings, path, store = setup(env)
+    actions.add_task(repo, settings, path, "prompt", "AGENT_FAIL please", start=False)
+    runner.run(repo.root, path)
+    assert store.load(path).tasks[0].status == "failed"
+    actions.new_conversation(store, path)
+    actions.skip(store, path, store.load(path).tasks[0].id)
+    actions.add_task(repo, settings, path, "prompt", "again", start=False)
+    with store.edit(path) as s:
+        s.paused = False
+    runner.run(repo.root, path)
+    assert (path / "agent_calls.txt").read_text().splitlines()[-1] == "fresh: again"
+
+
+def test_background_runner_and_stop(env):
+    repo, settings, path, store = setup(env)
+    actions.add_task(repo, settings, path, "shell", "sleep 30", start=False)
+    actions.add_task(repo, settings, path, "shell", "echo after", start=False)
+    runner.start(repo, path)
+    deadline = time.time() + 10
+    while time.time() < deadline and store.load(path).running() is None:
+        time.sleep(0.1)
+    assert store.runner_alive(path)
+    assert store.load(path).running().title == "sleep 30"
+    runner.stop(repo, path)
+    deadline = time.time() + 10
+    while time.time() < deadline and store.runner_alive(path):
+        time.sleep(0.1)
+    assert not store.runner_alive(path)
+    st = store.load(path)
+    assert [(t.status, t.note) for t in st.tasks] == [("pending", "stopped"), ("pending", "")]
+    assert st.paused
+
+
+def test_reorder_pin_and_remove(env):
+    repo, settings, path, store = setup(env)
+    a = actions.add_task(repo, settings, path, "prompt", "a", start=False)
+    b = actions.add_task(repo, settings, path, "prompt", "b", start=False)
+    actions.move_task(store, path, b.id, -1)
+    assert [t.title for t in store.load(path).tasks] == ["b", "a"]
+    assert actions.toggle_pin(store, path) is True
+    assert store.load(path).pinned > 0
+    assert actions.toggle_pin(store, path) is False
+    actions.remove_task(store, path, a.id)
+    assert [t.title for t in store.load(path).tasks] == ["b"]
+
+    wt = next(w for w in git.list_worktrees(repo) if w.path == path)
+    actions.remove_worktree(repo, wt, force=True, delete_branch=True)
+    assert not path.exists()
+    assert "feat" not in git.local_branches(repo)
+
+
+def test_set_default_agent_keeps_comments(env):
+    cfg = env.config / "config.toml"
+    cfg.write_text("# my notes\ndefault_agent = \"\"\n" + cfg.read_text().replace('default_agent = "fake"\n', ""))
+    assert config.load_settings().needs_agent_choice
+    config.set_default_agent("fake")
+    text = cfg.read_text()
+    assert text.startswith("# my notes\ndefault_agent = \"fake\"\n")
+    assert not config.load_settings().needs_agent_choice
+
+
+def test_build_argv_keeps_prompt_as_one_argument():
+    argv = runner.build_argv("claude -p {prompt} --continue", "fix the 'quoted' \"thing\"; rm -rf /")
+    assert argv == ["claude", "-p", "fix the 'quoted' \"thing\"; rm -rf /", "--continue"]
+
+
+def test_claude_stream_formatter():
+    f = ClaudeStream()
+    out = []
+    for ev in [
+        '{"type":"system","subtype":"init","session_id":"abcdef1234","model":"claude-x"}',
+        '{"type":"assistant","message":{"content":[{"type":"text","text":"Looking."},'
+        '{"type":"tool_use","name":"Bash","input":{"command":"npm test"}}]}}',
+        '{"type":"user","message":{"content":[{"type":"tool_result","content":"3 passed","is_error":false}]}}',
+        '{"type":"result","subtype":"success","is_error":false,"duration_ms":4200,"num_turns":3,"total_cost_usd":0.12}',
+    ]:
+        out += f.feed(ev)
+    text = "\n".join(out)
+    assert "Claude session abcdef12" in text
+    assert "⏺ Bash  npm test" in text and "⎿ 3 passed" in text
+    assert "✓ Claude finished · 4s · 3 turns · $0.12" in text
+    assert not f.is_error
+
+
+def test_build_argv_stdin_mode_for_windows_batch_shims():
+    t = "claude -p {prompt} --continue"
+    assert runner.build_argv(t, "a & b | c", stdin_token="") == ["claude", "-p", "--continue"]
+    assert runner.build_argv("codex exec {prompt}", "x & y", stdin_token="-") == ["codex", "exec", "-"]
+    assert runner.build_argv("opencode run", "hi") == ["opencode", "run", "hi"]
+
+
+def test_default_agents_send_prompts_safely_on_windows():
+    from importlib import resources
+    import tomllib
+
+    data = tomllib.loads(resources.files("grove").joinpath("default_config.toml").read_text(encoding="utf-8"))
+    assert data["agents"]["claude"]["stdin_prompt"] == ""
+    assert data["agents"]["codex"]["stdin_prompt"] == "-"

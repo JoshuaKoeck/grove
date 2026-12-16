@@ -1,0 +1,347 @@
+"""Background queue runner: one detached process per worktree with work to do.
+
+It survives closing the TUI. The TUI and the runner talk only through the
+state file (see store.py), so either side can restart at any time.
+"""
+
+from __future__ import annotations
+
+import os
+import shlex
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from . import compat, git
+from .config import DefaultTask, Settings, load_default_tasks, load_settings
+from .formatters import make_formatter
+from .store import DONE, FAILED, PENDING, RUNNING, SKIPPED, Store, Task, WtState, new_task
+
+DEFAULT_FIX_PROMPT = (
+    "The command `{command}` failed with exit code {code}. This is the end of its output:\n\n"
+    "```\n{output}\n```\n\nFind the cause and fix it. Do not disable or skip checks to make them pass."
+)
+
+
+# ---------------------------------------------------------------- control API (used by TUI/CLI)
+
+
+def spawn(repo: git.Repo, wt_path: Path) -> None:
+    """Start a runner for this worktree unless one is already running."""
+    store = Store(repo.state_root)
+    if store.runner_alive(wt_path):
+        return
+    log = open(store.runner_log(wt_path), "a", encoding="utf-8")
+    subprocess.Popen(
+        [sys.executable, "-m", "grove", "_runner", str(repo.root), str(wt_path)],
+        cwd=str(wt_path),
+        stdin=subprocess.DEVNULL,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        close_fds=True,
+        **compat.popen_group_kwargs(),
+    )
+    log.close()
+
+
+def start(repo: git.Repo, wt_path: Path) -> None:
+    store = Store(repo.state_root)
+    with store.edit(wt_path) as st:
+        st.paused = False
+    spawn(repo, wt_path)
+
+
+def pause(repo: git.Repo, wt_path: Path) -> None:
+    """Let the current task finish, then stop."""
+    with Store(repo.state_root).edit(wt_path) as st:
+        st.paused = True
+
+
+def stop(repo: git.Repo, wt_path: Path, grace: float = 4.0) -> None:
+    """Pause and kill the running task now. It goes back to pending so Run retries it."""
+    store = Store(repo.state_root)
+    pgid = None
+    with store.edit(wt_path) as st:
+        st.paused = True
+        t = st.running()
+        if t:
+            # if the process hasn't recorded its pgid yet, the runner kills it when it does
+            st.stop_requested = True
+            pgid = t.pgid
+    if pgid:
+        compat.kill_tree(pgid, grace)
+
+
+def from_default(d: DefaultTask, parent: str = "") -> Task:
+    return new_task(
+        d.kind, d.run, group=d.when, title=d.name, on_fail=d.on_fail, max_fixes=d.max_fixes, parent=parent
+    )
+
+
+# ---------------------------------------------------------------- queue logic
+
+
+def prepare_next(st: WtState, defaults: list[DefaultTask]) -> Task | None:
+    """Expand default tasks where they belong and return the next task to run."""
+    enabled = [d for d in defaults if d.enabled]
+    while True:
+        t = st.next_pending()
+        if t is None:
+            if st.needs_at_end:
+                st.needs_at_end = False
+                ends = [d for d in enabled if d.when == "at_end"]
+                if ends:
+                    st.tasks.extend(from_default(d) for d in ends)
+                    continue
+            return None
+        if t.kind == "prompt" and t.group in ("user", "fix") and not t.expanded:
+            t.expanded = True
+            i = st.index(t.id)
+            before = [from_default(d, t.id) for d in enabled if d.when == "before_each"]
+            after = [from_default(d, t.id) for d in enabled if d.when == "after_each"]
+            st.tasks[i : i + 1] = before + [t] + after
+            continue
+        return t
+
+
+def record_result(st: WtState, task_id: str, code: int, output_tail: str, settings: Settings) -> str:
+    """Update state after a task ends. Returns "ok", "stopped", "continue" or "halt"."""
+    t = st.task(task_id)
+    if t is None:  # removed while it ran
+        return "ok"
+    t.pgid = None
+    t.finished = time.time()
+    t.exit_code = code
+    if st.stop_requested:
+        st.stop_requested = False
+        if code != 0:
+            t.status = PENDING
+            t.started = t.finished = None
+            t.exit_code = None
+            t.note = "stopped"
+            return "stopped"
+        # it finished on its own just as Stop was pressed: keep the result; paused ends the run
+    if code == 0:
+        t.status = DONE
+        if t.kind == "prompt":
+            st.session = True
+        if t.group in ("user", "fix"):
+            st.needs_at_end = True
+        return "ok"
+
+    t.status = FAILED
+    if t.kind == "prompt":
+        st.session = True  # the agent likely started a conversation; keep continuing it
+    if t.on_fail == "continue":
+        t.note = "failed, carried on"
+        return "continue"
+    if t.on_fail == "fix":
+        used = st.fixes.get(t.title, 0)
+        if used < t.max_fixes:
+            st.fixes[t.title] = used + 1
+            template = settings.fix_prompt or DEFAULT_FIX_PROMPT
+            prompt = (
+                template.replace("{command}", t.text if t.kind == "shell" else t.title)
+                .replace("{code}", str(code))
+                .replace("{output}", output_tail)
+            )
+            fix = new_task("prompt", prompt, group="fix", title=f"Fix: {t.title}", parent=t.id)
+            st.tasks.insert(st.index(t.id) + 1, fix)
+            if t.group == "at_end":
+                # the end tasks run again (from the top) once the fix is done
+                for other in st.tasks:
+                    if other.group == "at_end" and other.status == PENDING:
+                        other.status = SKIPPED
+                        other.note = "runs again after the fix"
+            t.note = f"asking the agent to fix it ({used + 1}/{t.max_fixes})"
+            return "continue"
+        t.note = f"still failing after {t.max_fixes} fixes"
+    st.paused = True
+    st.last_event = "failed"
+    return "halt"
+
+
+# ---------------------------------------------------------------- execution
+
+
+def _env(repo: git.Repo, wt_path: Path, st: WtState, task: Task, agent_key: str) -> dict[str, str]:
+    env = dict(os.environ)
+    parent = st.task(task.parent) if task.parent else None
+    env.update(
+        GROVE_REPO=str(repo.root),
+        GROVE_WORKTREE=str(wt_path),
+        GROVE_NAME=wt_path.name,
+        GROVE_BRANCH=git.current_branch(wt_path),
+        GROVE_BASE=st.base,
+        GROVE_AGENT=agent_key,
+        GROVE_TASK=(parent or task).title,
+        GROVE_TASK_TEXT=(parent or task).text,
+        GIT_TERMINAL_PROMPT="0",
+        PYTHONUTF8="1",
+        PYTHONIOENCODING="utf-8",
+    )
+    bindir = str(Path(sys.executable).parent)
+    env["PATH"] = bindir + os.pathsep + env.get("PATH", "")
+    return env
+
+
+def build_argv(template: str, prompt: str, stdin_token: str | None = None) -> list[str]:
+    """Split the template and put the prompt in place of {prompt}, as one argument.
+
+    With stdin_token set, the prompt is sent on stdin instead and {prompt} becomes
+    that token ("" drops it, codex wants "-").
+    """
+    parts = shlex.split(template)
+    value = prompt if stdin_token is None else stdin_token
+    if "{prompt}" not in parts:
+        return parts + ([value] if value else [])
+    return [value if p == "{prompt}" else p for p in parts if not (p == "{prompt}" and value == "")]
+
+
+def tail(path: Path, lines: int = 120, chars: int = 8000) -> str:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    out = "\n".join(text.splitlines()[-lines:])
+    return out[-chars:]
+
+
+def execute(
+    store: Store, repo: git.Repo, wt_path: Path, task: Task, st: WtState, settings: Settings
+) -> int:
+    agent = settings.agent(st.agent)
+    log_path = store.log_path(wt_path, task.id)
+    formatter = None
+    stdin_text: str | None = None
+    if task.kind == "prompt":
+        template = agent.run_continue if st.session else agent.run
+        argv = compat.resolve_exe(build_argv(template, task.text))
+        formatter = make_formatter(agent.output)
+        header = f"▶ {agent.label}{' (continuing conversation)' if st.session else ''}\n{task.text}\n"
+        if compat.is_batch_file(argv[0]):
+            # cmd.exe would interpret & | < > in the prompt: send it on stdin instead
+            if agent.stdin_prompt is None:
+                with open(log_path, "a", encoding="utf-8") as log:
+                    log.write(
+                        f"{header}\n✗ {agent.label} is installed as a Windows batch file ({argv[0]}), "
+                        "which can't take a prompt as an argument safely. Set stdin_prompt for this "
+                        "agent in config.toml, or install its .exe version.\n"
+                    )
+                return 126
+            argv = compat.resolve_exe(build_argv(template, task.text, stdin_token=agent.stdin_prompt))
+            stdin_text = task.text
+    else:
+        argv = compat.shell_argv(task.text)
+        header = f"$ {task.text}\n"
+    env = _env(repo, wt_path, st, task, agent.key)
+
+    with open(log_path, "a", buffering=1, encoding="utf-8") as log:
+        if log.tell() > 0:
+            log.write(f"\n──────── retry {time.strftime('%H:%M:%S')} ────────\n")
+        log.write(header + "\n")
+        try:
+            proc = subprocess.Popen(
+                argv,
+                cwd=str(wt_path),
+                stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                env=env,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+                **compat.popen_group_kwargs(),
+            )
+        except FileNotFoundError:
+            log.write(f"✗ command not found: {argv[0]}\n")
+            return 127
+        if stdin_text is not None:
+            def feed(pipe=proc.stdin, text=stdin_text):
+                try:
+                    pipe.write(text)
+                    pipe.close()
+                except OSError:
+                    pass
+
+            threading.Thread(target=feed, daemon=True).start()
+        with store.edit(wt_path) as s2:
+            t2 = s2.task(task.id)
+            if t2:
+                t2.pgid = proc.pid
+            stop_now = s2.stop_requested
+        if stop_now:
+            threading.Thread(target=compat.kill_tree, args=(proc.pid, 4.0), daemon=True).start()
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            if formatter:
+                for out in formatter.feed(line):
+                    log.write(out + "\n")
+            else:
+                log.write(line if line.endswith("\n") else line + "\n")
+        code = proc.wait()
+        if formatter and getattr(formatter, "is_error", False) and code == 0:
+            code = 1
+        if code < 0:
+            log.write(f"\n✗ killed by signal {-code}\n")
+        elif code:
+            log.write(f"\n✗ exit code {code}\n")
+        return code
+
+
+def run(repo_root: Path, wt_path: Path) -> int:
+    repo = git.find_repo(repo_root)
+    store = Store(repo.state_root)
+    wt_path = wt_path.resolve()
+    with store.runner_lock(wt_path) as ok:
+        if not ok:
+            return 0
+        with store.edit(wt_path) as st:
+            st.stop_requested = False
+            for t in st.tasks:
+                if t.status == RUNNING:
+                    t.status, t.note, t.pgid = PENDING, "interrupted", None
+        ran = 0
+        outcome = "idle"
+        failed_title = ""
+        while True:
+            settings = load_settings()
+            defaults = load_default_tasks(repo.state_root)
+            with store.edit(wt_path) as st:
+                if st.paused:
+                    outcome = "paused"
+                    break
+                task = prepare_next(st, defaults)
+                if task is None:
+                    if ran:
+                        st.last_event = "done"
+                    break
+                if task.group == "user":
+                    st.fixes = {}
+                task.status = RUNNING
+                task.started = time.time()
+                task.finished = None
+                task.exit_code = None
+                task.note = ""
+                snapshot = WtState.from_json(st.to_json())
+            code = execute(store, repo, wt_path, task, snapshot, settings)
+            ran += 1
+            with store.edit(wt_path) as st:
+                result = record_result(st, task.id, code, tail(store.log_path(wt_path, task.id)), settings)
+            if result == "stopped":
+                outcome = "paused"
+                break
+            if result == "halt":
+                outcome = "failed"
+                failed_title = task.title
+                break
+        if settings.notify and ran:
+            name = wt_path.name
+            if outcome == "idle":
+                compat.notify("grove", f"✓ {name}: queue finished")
+            elif outcome == "failed":
+                compat.notify("grove", f"✗ {name}: “{failed_title}” failed")
+    return 0

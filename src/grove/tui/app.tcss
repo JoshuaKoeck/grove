@@ -1,0 +1,216 @@
+Screen {
+    background: $background;
+}
+
+/* ---------------------------------------------------------------- top bar */
+
+#topbar {
+    height: 1;
+    background: $panel;
+    padding: 0 1;
+}
+#brand { text-style: bold; color: $success; margin-right: 2; }
+#repo-name { text-style: bold; }
+#bg-status { width: 1fr; content-align: right middle; padding-right: 2; }
+#topbar Button { margin-left: 1; }
+
+.section {
+    color: $text-muted;
+    text-style: bold;
+    padding: 0 1;
+    margin-top: 1;
+}
+.muted { color: $text-muted; }
+.error { color: $error; }
+.title { text-style: bold; margin-bottom: 1; }
+
+/* ---------------------------------------------------------------- sidebar */
+
+#body { height: 1fr; }
+
+#sidebar {
+    width: 34;
+    background: $surface;
+    border-right: tall $panel;
+}
+#sidebar Button.nav {
+    width: 100%;
+    border: none;
+    height: 1;
+    min-width: 0;
+    background: transparent;
+    content-align: left middle;
+    text-align: left;
+    padding: 0 1;
+    margin-top: 1;
+}
+#sidebar Button.nav.-current { background: $primary 30%; text-style: bold; }
+#sidebar Button.nav:hover { background: $primary 20%; }
+
+#wt-list {
+    height: 1fr;
+    background: transparent;
+}
+#wt-list > ListItem {
+    padding: 0 1;
+    margin-bottom: 1;
+    background: transparent;
+}
+#wt-list > ListItem:hover { background: $boost; }
+#wt-list > ListItem.-current { background: $primary 25%; }
+#wt-list > ListItem.-highlight { background: $primary 15%; }
+#wt-list:focus > ListItem.-highlight { background: $primary 35%; }
+
+#btn-new { width: 100%; margin: 1 1; }
+
+/* ---------------------------------------------------------------- overview */
+
+#main { width: 1fr; height: 100%; }
+#overview { height: 100%; padding: 0 1; }
+
+#ov-add {
+    height: 3;
+    padding: 1 0 0 0;
+}
+#ov-add .ov-label { padding: 0 1 0 0; color: $text-muted; }
+#ov-wt { width: 28; }
+#ov-kind { width: 12; margin-left: 1; }
+#ov-input { width: 1fr; margin-left: 1; border: none; height: 1; padding: 0 1; background: $boost; }
+#ov-input:focus { background: $primary 20%; }
+#ov-btn-add { margin-left: 1; }
+
+#ov-scroll { height: 1fr; }
+#ov-grid {
+    grid-gutter: 1 1;
+    height: auto;
+    padding: 1 0;
+}
+.wt-card {
+    border: round $panel-lighten-2;
+    border-title-style: bold;
+    border-title-color: $text;
+    border-subtitle-color: $text-muted;
+    padding: 0 1;
+    height: auto;
+    min-height: 7;
+}
+.wt-card:hover { border: round $primary; background: $boost; }
+.wt-card.-running { border: round $warning; border-subtitle-color: $warning; }
+.wt-card.-failed { border: round $error; border-subtitle-color: $error; }
+
+#ov-hint { height: auto; color: $text-muted; padding: 0 1; }
+#ov-hint:hover { color: $text; }
+
+/* ---------------------------------------------------------------- worktree detail */
+
+#detail { height: 100%; }
+
+#title-row { height: 1; padding: 0 1; margin-top: 1; }
+#wt-title { text-style: bold; margin-right: 2; }
+#wt-meta { width: 1fr; }
+#agent-select { width: 22; }
+#btn-new-chat { margin-left: 1; }
+
+#actions { height: 1; padding: 0 1; margin: 1 0; }
+#actions Button { margin-right: 1; }
+
+#work { height: 1fr; }
+
+#queue-pane {
+    width: 48%;
+    min-width: 40;
+    padding: 0 1;
+    border-right: tall $panel;
+}
+#queue-title { margin-top: 0; }
+#queue { height: 1fr; background: transparent; }
+#queue > ListItem { padding: 0 0; background: transparent; }
+#queue > ListItem:hover { background: $boost; }
+#queue > ListItem.-highlight { background: $primary 20%; }
+#queue:focus > ListItem.-highlight { background: $primary 35%; }
+#queue > ListItem.-viewing { border-left: outer $accent; }
+#queue > ListItem.-failed { background: $error 12%; }
+#queue-empty { color: $text-muted; padding: 1 1; height: auto; }
+
+#defaults-hint { height: auto; color: $text-muted; padding: 0 1; margin: 1 0 0 0; }
+#defaults-hint:hover { color: $text; }
+
+#task-actions { height: 1; margin: 1 0; }
+#task-actions Button { margin-right: 1; }
+
+#add-bar { height: 1; margin-bottom: 1; }
+#add-kind { width: 12; }
+#add-input { width: 1fr; margin: 0 1; border: none; height: 1; padding: 0 1; background: $boost; }
+#add-input:focus { background: $primary 20%; }
+#btn-expand { margin-right: 1; }
+
+#right { width: 1fr; }
+#right TabPane { padding: 0; }
+.pane-bar { height: 1; padding: 0 1; }
+#output-title, #diff-title { width: 1fr; }
+#log, #diff { height: 1fr; background: $surface; padding: 0 1; }
+
+/* ---------------------------------------------------------------- dialogs */
+
+ModalScreen {
+    align: center middle;
+    background: $background 60%;
+}
+#dialog {
+    width: 64;
+    height: auto;
+    max-height: 90%;
+    padding: 1 2;
+    background: $surface;
+    border: thick $primary 60%;
+}
+#dialog.wide { width: 90; }
+#dialog .message { margin-bottom: 1; }
+#dialog Label { margin-top: 1; }
+#dialog Label.title { margin-top: 0; }
+#dialog TextArea { height: 6; }
+#dialog TextArea.tall { height: 14; margin-top: 1; }
+#dialog Checkbox { margin-top: 1; }
+#dialog .two-col { grid-size: 2; grid-gutter: 0 2; height: auto; }
+#dialog .two-col Vertical { height: auto; }
+#dialog #preview { margin-top: 0; }
+#dialog .buttons { height: auto; margin-top: 1; align-horizontal: right; }
+#dialog .buttons Button { margin-left: 1; }
+#dialog.agent-picker Button.agent-choice { width: 100%; margin-top: 1; }
+
+/* ---------------------------------------------------------------- settings */
+
+SettingsScreen { background: $background; }
+#settings-top { height: 3; padding: 1 2 0 2; background: $panel; }
+#settings-top .title { margin: 0 3 0 0; }
+#agent-line { width: 1fr; }
+#settings-top Button { margin-left: 1; }
+#settings-body { height: 1fr; padding: 1 2; }
+#defaults-left { width: 50%; padding-right: 2; }
+#defaults-groups { height: 1fr; }
+.group-label { color: $accent; text-style: bold; margin-top: 1; }
+.defaults-list { height: auto; background: transparent; }
+.defaults-list > ListItem { padding: 0 1; background: transparent; }
+.defaults-list > ListItem:hover { background: $boost; }
+.defaults-list > ListItem.-current { background: $primary 30%; }
+#defaults-form { width: 1fr; padding: 0 2; border-left: tall $panel; }
+#defaults-form Label { margin-top: 1; }
+#defaults-form Select, #defaults-form Input { margin-top: 0; }
+#defaults-form #f-scope { width: 30; }
+#defaults-form TextArea { height: 6; }
+#defaults-form .inline { height: auto; margin-top: 1; }
+#defaults-form .inline Label { margin: 1 1 0 0; }
+#defaults-form .inline Select { width: 30; }
+#defaults-form Input.small { width: 8; }
+#defaults-form .buttons { height: auto; margin-top: 2; }
+#defaults-form .buttons Button { margin-right: 1; }
+#defaults-left .buttons { height: auto; margin-top: 1; }
+#defaults-left .buttons Button { margin-right: 1; }
+
+/* compact buttons size to their label */
+#topbar Button, #actions Button, #task-actions Button, #add-bar Button, #ov-add Button,
+.pane-bar Button, #title-row Button, #settings-top Button, #defaults-left .buttons Button {
+    width: auto;
+    min-width: 0;
+    padding: 0 1;
+}

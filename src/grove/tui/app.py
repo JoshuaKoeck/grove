@@ -1,0 +1,996 @@
+"""The grove TUI."""
+
+from __future__ import annotations
+
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from rich.text import Text
+from textual import on, work
+from textual.app import App, ComposeResult, SuspendNotSupported
+from textual.binding import Binding
+from textual.containers import Horizontal, ItemGrid, Vertical, VerticalScroll
+from textual.widgets import (
+    Button,
+    ContentSwitcher,
+    Footer,
+    Input,
+    Label,
+    ListView,
+    RichLog,
+    Select,
+    Static,
+    TabbedContent,
+    TabPane,
+)
+
+from .. import actions, compat, config, git, runner
+from ..config import load_default_tasks, load_settings
+from ..store import DONE, FAILED, PENDING, RUNNING, SKIPPED, Store, WtState
+from .screens import (
+    AgentPickerScreen,
+    ConfirmScreen,
+    HelpScreen,
+    NewWorktreeScreen,
+    RemoveWorktreeScreen,
+    SettingsScreen,
+    TaskEditScreen,
+)
+from .widgets import TaskItem, WorktreeItem, WtCard, WtView
+
+KIND_SHORT = [("Prompt", "prompt"), ("Shell", "shell")]
+GUI_EDITORS = {"cursor", "code", "code-insiders", "zed", "subl", "windsurf", "idea", "webstorm", "pycharm", "fleet", "mate"}
+
+
+def last_line(path: Path) -> str:
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - 4096))
+            data = f.read().decode(errors="replace")
+    except OSError:
+        return ""
+    for line in reversed(data.splitlines()):
+        line = line.strip()
+        if line and not line.startswith("──"):
+            return line[:200]
+    return ""
+
+
+class Hint(Static):
+    """A line of text that opens settings when clicked."""
+
+    def on_click(self) -> None:
+        self.app.action_settings()  # type: ignore[attr-defined]
+
+
+class GroveApp(App[None]):
+    CSS_PATH = "app.tcss"
+    TITLE = "grove"
+
+    BINDINGS = [
+        Binding("v", "overview", "Overview"),
+        Binding("n", "new_worktree", "New worktree"),
+        Binding("a", "focus_add", "Add task"),
+        Binding("r", "run", "Run"),
+        Binding("p", "pause", "Pause"),
+        Binding("x", "stop", "Stop"),
+        Binding("o", "open_chat", "Open chat"),
+        Binding("t", "shell", "Shell", show=False),
+        Binding("e", "editor", "Editor", show=False),
+        Binding("P", "pin", "Pin"),
+        Binding("s", "settings", "Settings"),
+        Binding("question_mark", "help", "Help"),
+        Binding("q", "quit", "Quit"),
+    ]
+
+    def __init__(self, repo: git.Repo) -> None:
+        super().__init__()
+        self.repo = repo
+        self.settings = load_settings()
+        self.store = Store(repo.state_root)
+        self.wts: list[git.Worktree] = []
+        self.states: dict[Path, WtState] = {}
+        self.alive: dict[Path, bool] = {}
+        self.views: dict[Path, WtView] = {}
+        self.gstatus: dict[Path, git.Status] = {}
+        self.current: Path | None = None
+        self.frame = 0
+        self.ticks = 0
+        self.follow = True
+        self.log_pick: str | None = None  # task picked by the user
+        self.log_shown: str | None = None  # task whose log is on screen
+        self.log_offset = 0
+        self.log_partial = ""
+        self._sidebar_keys: list[Path] = []
+        self._queue_keys: list[str] = []
+        self._card_keys: list[Path] = []
+        self._ticking = False
+        self._tick_again = False
+        self._header_sig: object = None
+        self._diff_for: Path | None = None
+
+    # ------------------------------------------------------------ layout
+
+    def compose(self) -> ComposeResult:
+        agent_opts = [(a.label, a.key) for a in self.settings.agents.values()]
+        with Horizontal(id="topbar"):
+            yield Label("🌳 grove", id="brand")
+            yield Label(self.repo.name, id="repo-name")
+            yield Static("", id="bg-status")
+            yield Button("⚙ Settings", id="btn-settings", compact=True)
+            yield Button("? Help", id="btn-help", compact=True)
+        with Horizontal(id="body"):
+            with Vertical(id="sidebar"):
+                yield Button("▦ Overview", id="btn-overview", classes="nav -current")
+                yield Label("WORKTREES", classes="section")
+                yield ListView(id="wt-list", initial_index=None)
+                yield Button("+ New worktree", id="btn-new", variant="success")
+            with ContentSwitcher(id="main", initial="overview"):
+                with Vertical(id="overview"):
+                    with Horizontal(id="ov-add"):
+                        yield Label("Add task to", classes="ov-label")
+                        yield Select([], prompt="worktree", id="ov-wt", compact=True)
+                        yield Select(KIND_SHORT, value="prompt", allow_blank=False, id="ov-kind", compact=True)
+                        yield Input(placeholder="Describe a task, press Enter", id="ov-input")
+                        yield Button("Add", id="ov-btn-add", variant="primary", compact=True)
+                    with VerticalScroll(id="ov-scroll"):
+                        yield ItemGrid(id="ov-grid", min_column_width=46, stretch_height=False)
+                    yield Hint("", id="ov-hint")
+                with Vertical(id="detail"):
+                    with Horizontal(id="title-row"):
+                        yield Label("", id="wt-title")
+                        yield Static("", id="wt-meta")
+                        yield Select(agent_opts, allow_blank=False, id="agent-select", compact=True)
+                        yield Button("↺ New chat", id="btn-new-chat", compact=True,
+                                     tooltip="The next prompt starts a fresh conversation")
+                    with Horizontal(id="actions"):
+                        yield Button("▶ Run", id="btn-run", variant="success", compact=True)
+                        yield Button("⏸ Pause", id="btn-pause", compact=True,
+                                     tooltip="Finish the current task, then stop")
+                        yield Button("■ Stop", id="btn-stop", variant="error", compact=True,
+                                     tooltip="Kill the current task now")
+                        yield Button("💬 Open chat", id="btn-chat", variant="primary", compact=True,
+                                     tooltip="Open the agent here, continuing the queue's conversation")
+                        yield Button("$ Shell", id="btn-shell", compact=True)
+                        yield Button("✎ Editor", id="btn-editor", compact=True)
+                        yield Button("📌 Pin", id="btn-pin", compact=True)
+                        yield Button("🗑 Remove", id="btn-remove", compact=True)
+                    with Horizontal(id="work"):
+                        with Vertical(id="queue-pane"):
+                            yield Label("QUEUE", id="queue-title", classes="section")
+                            yield ListView(id="queue", initial_index=None)
+                            yield Static("No tasks yet. Add one below.", id="queue-empty")
+                            yield Hint("", id="defaults-hint")
+                            with Horizontal(id="task-actions"):
+                                yield Button("↑", id="t-up", compact=True, tooltip="Move up")
+                                yield Button("↓", id="t-down", compact=True, tooltip="Move down")
+                                yield Button("↻ Retry", id="t-retry", compact=True)
+                                yield Button("⤼ Skip", id="t-skip", compact=True)
+                                yield Button("✎ Edit", id="t-edit", compact=True)
+                                yield Button("✕", id="t-remove", compact=True, tooltip="Remove from queue")
+                                yield Button("Clear", id="t-clear", compact=True, tooltip="Remove finished tasks")
+                            with Horizontal(id="add-bar"):
+                                yield Select(KIND_SHORT, value="prompt", allow_blank=False, id="add-kind", compact=True)
+                                yield Input(placeholder="Add a task, press Enter", id="add-input")
+                                yield Button("⤢", id="btn-expand", compact=True, tooltip="Write a longer task")
+                                yield Button("Add", id="btn-add", variant="primary", compact=True)
+                        with TabbedContent(id="right", initial="tab-output"):
+                            with TabPane("Output", id="tab-output"):
+                                with Horizontal(classes="pane-bar"):
+                                    yield Static("", id="output-title")
+                                    yield Button("⟲ Follow running", id="btn-follow", compact=True)
+                                yield RichLog(id="log", wrap=True, max_lines=5000, min_width=20)
+                            with TabPane("Changes", id="tab-diff"):
+                                with Horizontal(classes="pane-bar"):
+                                    yield Static("", id="diff-title")
+                                    yield Button("Refresh", id="btn-diff-refresh", compact=True)
+                                yield RichLog(id="diff", wrap=False, max_lines=20000, min_width=20, auto_scroll=False)
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self.scan_worktrees()
+        here = Path.cwd().resolve()
+        self.current = next(
+            (w.path for w in self.wts if here == w.path or w.path in here.parents),
+            self.wts[0].path if self.wts else None,
+        )
+        self.set_interval(0.5, self.tick)
+        self.refresh_git_status()
+        self.set_interval(5, self.refresh_git_status)
+        self.call_after_refresh(self.tick)
+        running = sum(1 for w in self.wts if self.store.runner_alive(w.path))
+        if running:
+            self.notify(f"{running} queue(s) already running in the background", timeout=4)
+        if self.settings.needs_agent_choice:
+            self.call_after_refresh(self.ask_default_agent, True)
+
+    # ------------------------------------------------------------ default agent
+
+    def ask_default_agent(self, first_run: bool = False) -> None:
+        def done(key: str | None) -> None:
+            if key:
+                config.set_default_agent(key)
+                self.settings = load_settings()
+                self.notify(f"New worktrees will use {self.settings.agent(key).label}", timeout=4)
+
+        self.push_screen(AgentPickerScreen(self.settings, first_run=first_run), done)
+
+    # ------------------------------------------------------------ state refresh
+
+    def scan_worktrees(self) -> None:
+        try:
+            self.wts = git.list_worktrees(self.repo)
+        except git.GitError as e:
+            self.notify(str(e), severity="error")
+
+    @work(thread=True, exclusive=True, group="git-status")
+    def refresh_git_status(self) -> None:
+        result = {}
+        for w in list(self.wts):
+            if w.path.exists():
+                result[w.path] = git.status(w.path)
+        self.call_from_thread(lambda: self.gstatus.update(result))
+
+    def build_view(self, w: git.Worktree) -> WtView:
+        st = self.states[w.path]
+        alive = self.alive[w.path]
+        running = st.running()
+        pending = sum(t.status == PENDING for t in st.tasks)
+        failed = (
+            not alive
+            and st.paused
+            and st.last_event == "failed"
+            and any(t.status == FAILED for t in st.tasks)
+        )
+        if running and alive:
+            activity = last_line(self.store.log_path(w.path, running.id)) or running.title
+        elif running:
+            activity = "⚠ interrupted, press Run to resume"
+        elif failed:
+            last_failed = [t for t in st.tasks if t.status == FAILED][-1]
+            activity = f"✗ {last_failed.title} failed"
+        elif st.paused and pending:
+            activity = f"⏸ paused · {pending} queued"
+        elif pending:
+            activity = f"{pending} queued"
+        else:
+            activity = ""
+        done, total = st.counts()
+        gs = self.gstatus.get(w.path, git.Status())
+        agent = self.settings.agents.get(st.agent) or self.settings.agent(None)
+        return WtView(
+            path=w.path,
+            name=w.name,
+            branch=w.branch,
+            is_main=w.is_main,
+            pinned=bool(st.pinned),
+            running=alive and running is not None,
+            paused=st.paused,
+            failed=failed,
+            interrupted=bool(running) and not alive,
+            done=done,
+            total=total,
+            pending=pending,
+            changed=gs.changed,
+            ahead=gs.ahead,
+            activity=activity,
+            agent_label=agent.label,
+        )
+
+    def ordered(self) -> list[git.Worktree]:
+        pinned = sorted((w for w in self.wts if self.states[w.path].pinned), key=lambda w: self.states[w.path].pinned)
+        rest = [w for w in self.wts if not self.states[w.path].pinned]
+        return pinned + rest
+
+    def _reset_sigs(self) -> None:
+        for w in self.query(".wt-item, .task-item"):
+            setattr(w, "_grove_sig", None)
+
+    async def tick(self) -> None:
+        if self._ticking:
+            self._tick_again = True
+            return
+        self._ticking = True
+        try:
+            await self._tick()
+            while self._tick_again:
+                self._tick_again = False
+                await self._tick()
+        finally:
+            self._ticking = False
+
+    async def _tick(self) -> None:
+        self.ticks += 1
+        self.frame += 1
+        if self.ticks % 6 == 0:
+            self.scan_worktrees()
+        for w in self.wts:
+            try:
+                self.states[w.path] = self.store.load(w.path)
+                self.alive[w.path] = self.store.runner_alive(w.path)
+            except OSError:  # being written right now; keep last tick's view
+                self.states.setdefault(w.path, WtState(path=str(w.path)))
+                self.alive.setdefault(w.path, False)
+        for p in list(self.states):
+            if p not in {w.path for w in self.wts}:
+                del self.states[p]
+        self.views = {w.path: self.build_view(w) for w in self.wts}
+        if self.current not in self.views:
+            self.current = self.wts[0].path if self.wts else None
+        n_running = sum(v.running for v in self.views.values())
+        self.query_one("#bg-status", Static).update(
+            Text(f"{n_running} running", style="bold yellow") if n_running else Text("")
+        )
+        await self.update_sidebar()
+        if self.query_one("#main", ContentSwitcher).current == "overview":
+            await self.update_overview()
+        else:
+            await self.update_detail()
+
+    def _changed(self, widget: object, sig: object) -> bool:
+        if getattr(widget, "_grove_sig", None) == sig:
+            return False
+        setattr(widget, "_grove_sig", sig)
+        return True
+
+    async def update_sidebar(self) -> None:
+        order = self.ordered()
+        keys = [w.path for w in order]
+        lv = self.query_one("#wt-list", ListView)
+        if keys != self._sidebar_keys:
+            self._sidebar_keys = keys
+            await lv.clear()
+            await lv.extend([WorktreeItem(self.views[k]) for k in keys])
+        on_detail = self.query_one("#main", ContentSwitcher).current == "detail"
+        for item in lv.query(WorktreeItem):
+            v = self.views.get(item.view.path)
+            if v is None:
+                continue
+            selected = on_detail and v.path == self.current
+            sig = (v, selected, self.frame if v.running else 0)
+            if self._changed(item, sig):
+                item.show(v, self.frame, selected)
+        self.query_one("#btn-overview").set_class(not on_detail, "-current")
+
+    async def update_overview(self) -> None:
+        order = self.ordered()
+        keys = [w.path for w in order]
+        grid = self.query_one("#ov-grid", ItemGrid)
+        if keys != self._card_keys:
+            self._card_keys = keys
+            await grid.remove_children()
+            await grid.mount_all([WtCard(k) for k in keys])
+            sel = self.query_one("#ov-wt", Select)
+            old = sel.value
+            sel.set_options([(("📌 " if self.views[k].pinned else "") + self.views[k].name, k) for k in keys])
+            if old in keys:
+                sel.value = old
+            elif self.current in keys:
+                sel.value = self.current
+        for card in grid.query(WtCard):
+            if card.path in self.views:
+                card.show(self.views[card.path], self.states[card.path], self.frame, self.alive[card.path])
+        running = sum(v.running for v in self.views.values())
+        queued = sum(v.pending for v in self.views.values())
+        failed = sum(v.failed for v in self.views.values())
+        hint = Text()
+        hint.append(f"{len(self.views)} worktrees · ", style="dim")
+        hint.append(f"{running} running", style="yellow" if running else "dim")
+        hint.append(" · ", style="dim")
+        hint.append(f"{queued} tasks queued", style="cyan" if queued else "dim")
+        if failed:
+            hint.append(" · ", style="dim")
+            hint.append(f"{failed} need attention", style="bold red")
+        hint.append("   ·   " + self.defaults_summary(), style="dim")
+        self.query_one("#ov-hint", Hint).update(hint)
+
+    def defaults_summary(self) -> str:
+        try:
+            defaults = [d for d in load_default_tasks(self.repo.state_root) if d.enabled]
+        except config.ConfigError as e:
+            return f"⚠ {e}"
+        parts = []
+        after = [d.name for d in defaults if d.when == "after_each"]
+        end = [d.name for d in defaults if d.when == "at_end"]
+        if after:
+            parts.append("after each prompt: " + ", ".join(after))
+        if end:
+            parts.append("when done: " + " → ".join(end))
+        return ("  ·  ".join(parts) or "no default tasks") + "  (click to edit)"
+
+    async def update_detail(self) -> None:
+        path = self.current
+        if path is None or path not in self.views:
+            return
+        v = self.views[path]
+        st = self.states[path]
+        alive = self.alive[path]
+        wt = next(w for w in self.wts if w.path == path)
+
+        header_sig = (v, st.agent, st.session, alive, st.paused)
+        if header_sig != self._header_sig:
+            self._header_sig = header_sig
+            title = self.query_one("#wt-title", Label)
+            title.update(("📌 " if v.pinned else "") + v.name)
+            title.tooltip = str(path)
+            meta = Text()
+            meta.append(v.branch or "(detached)", style="cyan")
+            if v.changed:
+                meta.append(f"  {v.changed} changed", style="yellow")
+            if v.ahead:
+                meta.append(f"  ↑{v.ahead}", style="cyan")
+            self.query_one("#wt-meta", Static).update(meta)
+            sel = self.query_one("#agent-select", Select)
+            agent_key = st.agent if st.agent in self.settings.agents else self.settings.agent(None).key
+            if sel.value != agent_key:
+                with sel.prevent(Select.Changed):
+                    sel.value = agent_key
+            running = st.running()
+            has_pending = any(t.status == PENDING for t in st.tasks) or (running is not None and not alive)
+            self.query_one("#btn-run", Button).disabled = alive or not has_pending
+            self.query_one("#btn-pause", Button).disabled = not alive or st.paused
+            self.query_one("#btn-pause", Button).label = "⏸ Pausing…" if (alive and st.paused) else "⏸ Pause"
+            self.query_one("#btn-stop", Button).disabled = not alive
+            self.query_one("#btn-pin", Button).label = "📌 Unpin" if v.pinned else "📌 Pin"
+            self.query_one("#btn-remove", Button).disabled = wt.is_main
+            agent = self.settings.agents.get(st.agent) or self.settings.agent(None)
+            self.query_one("#btn-chat", Button).label = f"💬 Open {agent.label}"
+            self.query_one("#btn-new-chat", Button).disabled = not st.session
+
+        await self.update_queue(path, st, alive)
+        self.update_log(path, st)
+        self.query_one("#defaults-hint", Hint).update(Text(self.defaults_summary(), style="dim"))
+
+    async def update_queue(self, path: Path, st: WtState, alive: bool) -> None:
+        lv = self.query_one("#queue", ListView)
+        keys = [t.id for t in st.tasks]
+        if keys != self._queue_keys:
+            prev = lv.highlighted_child
+            prev_id = prev.task_id if isinstance(prev, TaskItem) else None
+            self._queue_keys = keys
+            await lv.clear()
+            await lv.extend([TaskItem(t) for t in st.tasks])
+            if prev_id in keys:
+                lv.index = keys.index(prev_id)
+        for item in lv.query(TaskItem):
+            t = st.task(item.task_id)
+            if t is None:
+                continue
+            viewing = t.id == self.log_shown
+            sig = (tuple(sorted(t.__dict__.items(), key=lambda kv: kv[0])), alive, viewing,
+                   self.frame if t.status == RUNNING else 0, int(time.time()) if t.status == RUNNING else 0)
+            if self._changed(item, sig):
+                item.show(t, self.frame, alive, viewing)
+        done, total = st.counts()
+        self.query_one("#queue-title", Label).update(f"QUEUE  {done}/{total}" if total else "QUEUE")
+        self.query_one("#queue-empty").display = not st.tasks
+        self.update_task_buttons(st)
+
+    def selected_task_id(self) -> str | None:
+        item = self.query_one("#queue", ListView).highlighted_child
+        return item.task_id if isinstance(item, TaskItem) else None
+
+    def update_task_buttons(self, st: WtState) -> None:
+        tid = self.selected_task_id()
+        t = st.task(tid) if tid else None
+        status = t.status if t else None
+        self.query_one("#t-up", Button).disabled = status != PENDING
+        self.query_one("#t-down", Button).disabled = status != PENDING
+        self.query_one("#t-retry", Button).disabled = status not in (FAILED, DONE, SKIPPED)
+        self.query_one("#t-skip", Button).disabled = status not in (PENDING, FAILED)
+        self.query_one("#t-edit", Button).disabled = status not in (PENDING, FAILED)
+        self.query_one("#t-remove", Button).disabled = status in (None, RUNNING)
+        self.query_one("#t-clear", Button).disabled = not any(x.status in (DONE, SKIPPED) for x in st.tasks)
+
+    def update_log(self, path: Path, st: WtState) -> None:
+        target = None
+        if not self.follow and self.log_pick and st.task(self.log_pick):
+            target = self.log_pick
+        else:
+            self.follow = True
+            running = st.running()
+            if running:
+                target = running.id
+            else:
+                started = [t for t in st.tasks if t.started]
+                if started:
+                    target = max(started, key=lambda t: t.started or 0).id
+        log = self.query_one("#log", RichLog)
+        if target != self.log_shown:
+            log.clear()
+            self.log_shown = target
+            self.log_offset = 0
+            self.log_partial = ""
+        t = st.task(target) if target else None
+        title = Text()
+        if t:
+            title.append(t.title, style="bold")
+            title.append(f"  {t.status}", style="dim")
+        else:
+            title.append("Nothing has run here yet", style="dim")
+        self.query_one("#output-title", Static).update(title)
+        self.query_one("#btn-follow", Button).display = not self.follow
+        if not target:
+            return
+        lp = self.store.log_path(path, target)
+        try:
+            size = lp.stat().st_size
+        except OSError:
+            return
+        if size < self.log_offset:  # file was replaced
+            log.clear()
+            self.log_offset = 0
+            self.log_partial = ""
+        if size == self.log_offset:
+            return
+        with open(lp, "rb") as f:
+            start = self.log_offset
+            if start == 0 and size > 400_000:
+                start = size - 400_000
+            f.seek(start)
+            data = f.read(size - start)
+        self.log_offset = size
+        text = self.log_partial + data.decode(errors="replace")
+        lines = text.split("\n")
+        self.log_partial = lines.pop()
+        for line in lines:
+            log.write(Text.from_ansi(line))
+
+    # ------------------------------------------------------------ navigation
+
+    def open_worktree(self, path: Path) -> None:
+        if self.current != path:
+            self.current = path
+            self.follow = True
+            self.log_pick = None
+            self.log_shown = None
+            self.query_one("#log", RichLog).clear()
+            self._queue_keys = []
+            self._header_sig = None
+            self._diff_for = None
+        self.query_one("#main", ContentSwitcher).current = "detail"
+        if self.query_one("#right", TabbedContent).active == "tab-diff":
+            self.load_diff()
+        self.call_later(self.tick)
+
+    def action_overview(self) -> None:
+        self.query_one("#main", ContentSwitcher).current = "overview"
+        self._card_keys = []
+        self.call_later(self.tick)
+
+    @on(Button.Pressed, "#btn-overview")
+    def _overview_btn(self) -> None:
+        self.action_overview()
+
+    @on(ListView.Selected, "#wt-list")
+    def _wt_selected(self, event: ListView.Selected) -> None:
+        if isinstance(event.item, WorktreeItem):
+            self.open_worktree(event.item.view.path)
+
+    @on(WtCard.Open)
+    def _card_open(self, event: WtCard.Open) -> None:
+        self.open_worktree(event.path)
+
+    @on(ListView.Selected, "#queue")
+    def _task_selected(self, event: ListView.Selected) -> None:
+        if isinstance(event.item, TaskItem):
+            self.follow = False
+            self.log_pick = event.item.task_id
+            self.call_later(self.tick)
+
+    @on(ListView.Highlighted, "#queue")
+    def _task_highlighted(self) -> None:
+        if self.current in self.states:
+            self.update_task_buttons(self.states[self.current])
+
+    @on(Button.Pressed, "#btn-follow")
+    def _follow(self) -> None:
+        self.follow = True
+        self.log_pick = None
+        self.call_later(self.tick)
+
+    def on_key(self, event) -> None:
+        if event.key == "escape" and self.screen is self.screen_stack[0]:
+            if self.query_one("#main", ContentSwitcher).current == "detail" and not isinstance(
+                self.focused, Input
+            ):
+                self.action_overview()
+
+    # ------------------------------------------------------------ worktree actions
+
+    def _need_current(self) -> Path | None:
+        if self.current is None or self.query_one("#main", ContentSwitcher).current != "detail":
+            if self.current is None:
+                self.notify("Pick a worktree first", severity="warning")
+                return None
+            self.open_worktree(self.current)
+        return self.current
+
+    def action_new_worktree(self) -> None:
+        def done(path: Path | None) -> None:
+            if path:
+                self.scan_worktrees()
+                self.refresh_git_status()
+                self.notify(f"Created {path.name}", timeout=3)
+                self.open_worktree(path)
+
+        self.push_screen(NewWorktreeScreen(self.repo, self.settings), done)
+
+    @on(Button.Pressed, "#btn-new")
+    def _new_btn(self) -> None:
+        self.action_new_worktree()
+
+    def action_run(self) -> None:
+        if path := self._need_current():
+            runner.start(self.repo, path)
+            self._header_sig = None
+            self.notify("Queue started", timeout=2)
+
+    def action_pause(self) -> None:
+        if path := self._need_current():
+            runner.pause(self.repo, path)
+            self._header_sig = None
+            self.notify("Pausing after the current task", timeout=2)
+
+    def action_stop(self) -> None:
+        if path := self._need_current():
+            self._stop(path)
+
+    @work(thread=True)
+    def _stop(self, path: Path) -> None:
+        runner.stop(self.repo, path)
+        self.call_from_thread(self.notify, "Stopped. The task is back in the queue.", timeout=3)
+
+    def action_pin(self) -> None:
+        path = self.current
+        if path is None:
+            return
+        pinned = actions.toggle_pin(self.store, path)
+        self._header_sig = None
+        self.notify(f"{'Pinned' if pinned else 'Unpinned'} {path.name}", timeout=2)
+        self.call_later(self.tick)
+
+    def action_open_chat(self) -> None:
+        path = self._need_current()
+        if path is None:
+            return
+        st = self.store.load(path)
+        agent = self.settings.agents.get(st.agent) or self.settings.agent(None)
+        cmd = agent.resume if st.session else agent.interactive
+        argv = shlex.split(cmd)
+
+        if self.store.runner_alive(path):
+            def chosen(choice: str | None) -> None:
+                if choice == "pause":
+                    runner.stop(self.repo, path)
+                if choice in ("pause", "anyway"):
+                    self.open_interactive(argv, path, f"{agent.label} · {path.name}")
+
+            self.push_screen(
+                ConfirmScreen(
+                    "The queue is running here",
+                    f"{agent.label} is working on a queued task in {path.name}. "
+                    "Opening a chat now means two sessions edit the same files.",
+                    [("pause", "Stop queue & open", "primary"), ("anyway", "Open anyway", "default")],
+                ),
+                chosen,
+            )
+        else:
+            self.open_interactive(argv, path, f"{agent.label} · {path.name}")
+
+    def action_shell(self) -> None:
+        if path := self._need_current():
+            self.open_interactive(compat.user_shell(), path, f"shell · {path.name}")
+
+    def action_editor(self) -> None:
+        if path := self._need_current():
+            self.open_editor(path)
+
+    def open_interactive(self, argv: list[str], cwd: Path, label: str) -> None:
+        argv = compat.resolve_exe(argv)
+        mode = self.settings.open_mode
+        if mode == "auto":
+            mode = "tmux" if os.environ.get("TMUX") else "suspend"
+        if mode == "tmux" and shutil.which("tmux"):
+            subprocess.run(["tmux", "new-window", "-c", str(cwd), "-n", label[:30], shlex.join(argv)])
+            return
+        if mode == "terminal" and compat.IS_WINDOWS:
+            subprocess.Popen(argv, cwd=str(cwd), creationflags=subprocess.CREATE_NEW_CONSOLE)
+            return
+        if mode == "terminal" and sys.platform == "darwin":
+            cmd = f"cd {shlex.quote(str(cwd))} && {shlex.join(argv)}"
+            app = "iTerm" if os.environ.get("TERM_PROGRAM") == "iTerm.app" else "Terminal"
+            if app == "iTerm":
+                script = [
+                    "on run argv",
+                    'tell application "iTerm"',
+                    "set w to (create window with default profile)",
+                    "tell current session of w to write text (item 1 of argv)",
+                    "end tell",
+                    "end run",
+                ]
+            else:
+                script = [
+                    "on run argv",
+                    'tell application "Terminal"',
+                    "do script (item 1 of argv)",
+                    "activate",
+                    "end tell",
+                    "end run",
+                ]
+            args = ["osascript"]
+            for line in script:
+                args += ["-e", line]
+            subprocess.run(args + [cmd], capture_output=True)
+            return
+        try:
+            with self.suspend():
+                print(f"\n🌳 grove › {label}\n   {cwd}\n   Exit to come back to grove.\n", flush=True)
+                try:
+                    subprocess.run(argv, cwd=str(cwd))
+                except FileNotFoundError:
+                    print(f"Command not found: {argv[0]}")
+                    time.sleep(2)
+        except SuspendNotSupported:
+            self.notify("This terminal can't hand over control; set open_mode in config.toml", severity="error")
+        self.refresh_git_status()
+
+    def open_editor(self, path: Path) -> None:
+        ed = self.settings.editor
+        if not ed:
+            ed = next((c for c in ("cursor", "code", "zed") if shutil.which(c)), "")
+        if not ed:
+            ed = os.environ.get("VISUAL") or os.environ.get("EDITOR") or ""
+        if not ed:
+            if sys.platform == "darwin":
+                subprocess.Popen(["open", str(path)])
+            else:
+                self.notify("Set editor in config.toml", severity="warning")
+            return
+        argv = compat.resolve_exe(shlex.split(ed) + [str(path)])
+        if Path(argv[0]).stem.lower() in GUI_EDITORS:
+            try:
+                subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            except FileNotFoundError:
+                self.notify(f"Editor not found: {argv[0]}", severity="error")
+        else:
+            self.open_interactive(argv, path if path.is_dir() else path.parent, "editor")
+
+    def action_remove_worktree(self) -> None:
+        path = self._need_current()
+        if path is None:
+            return
+        wt = next((w for w in self.wts if w.path == path), None)
+        if wt is None or wt.is_main:
+            self.notify("The main checkout can't be removed", severity="warning")
+            return
+        changed = git.status(path).changed
+
+        def done(result: tuple[bool, bool] | None) -> None:
+            if result:
+                force, delete_branch = result
+                self._remove(wt, force, delete_branch)
+
+        self.push_screen(RemoveWorktreeScreen(wt, changed, self.store.runner_alive(path)), done)
+
+    @work(thread=True)
+    def _remove(self, wt: git.Worktree, force: bool, delete_branch: bool) -> None:
+        try:
+            actions.remove_worktree(self.repo, wt, force=force, delete_branch=delete_branch)
+        except actions.ActionError as e:
+            self.call_from_thread(self.notify, str(e), severity="error", timeout=8)
+            return
+
+        def after() -> None:
+            self.scan_worktrees()
+            self.notify(f"Removed {wt.name}", timeout=3)
+            self.current = self.wts[0].path if self.wts else None
+            self.action_overview()
+
+        self.call_from_thread(after)
+
+    @on(Select.Changed, "#agent-select")
+    def _agent_changed(self, event: Select.Changed) -> None:
+        path = self.current
+        if path is None or event.value is Select.NULL:
+            return
+        st = self.store.load(path)
+        if st.agent == event.value:
+            return
+        actions.set_agent(self.store, path, str(event.value))
+        self._header_sig = None
+        label = self.settings.agent(str(event.value)).label
+        self.notify(f"{path.name} now uses {label}. The next prompt starts a new conversation.", timeout=4)
+
+    @on(Button.Pressed, "#btn-new-chat")
+    def _new_chat(self) -> None:
+        if self.current:
+            actions.new_conversation(self.store, self.current)
+            self._header_sig = None
+            self.notify("The next prompt starts a fresh conversation", timeout=3)
+
+    # ------------------------------------------------------------ task actions
+
+    def action_focus_add(self) -> None:
+        on_overview = self.query_one("#main", ContentSwitcher).current == "overview"
+        self.query_one("#ov-input" if on_overview else "#add-input", Input).focus()
+
+    def add_task(self, path: Path, kind: str, text: str) -> None:
+        if not text.strip():
+            return
+        task = actions.add_task(self.repo, self.settings, path, kind, text)
+        st = self.store.load(path)
+        if st.paused:
+            self.notify(f"Queued in {path.name} (paused, press Run to start)", timeout=3)
+        elif not self.settings.autostart and not self.store.runner_alive(path):
+            self.notify(f"Queued in {path.name}. Press Run to start.", timeout=3)
+        else:
+            self.notify(f"Queued in {path.name}: {task.title}", timeout=2)
+        self.call_later(self.tick)
+
+    @on(Input.Submitted, "#add-input")
+    @on(Button.Pressed, "#btn-add")
+    def _add(self) -> None:
+        inp = self.query_one("#add-input", Input)
+        if self.current and inp.value.strip():
+            self.add_task(self.current, str(self.query_one("#add-kind", Select).value), inp.value)
+            inp.value = ""
+
+    @on(Input.Submitted, "#ov-input")
+    @on(Button.Pressed, "#ov-btn-add")
+    def _ov_add(self) -> None:
+        inp = self.query_one("#ov-input", Input)
+        target = self.query_one("#ov-wt", Select).value
+        if not inp.value.strip():
+            return
+        if target is Select.NULL:
+            self.notify("Pick which worktree gets the task", severity="warning")
+            return
+        self.add_task(Path(str(target)), str(self.query_one("#ov-kind", Select).value), inp.value)
+        inp.value = ""
+
+    @on(Button.Pressed, "#btn-expand")
+    def _expand(self) -> None:
+        path = self.current
+        if path is None:
+            return
+        inp = self.query_one("#add-input", Input)
+        kind = str(self.query_one("#add-kind", Select).value)
+
+        def done(result: tuple[str, str] | None) -> None:
+            if result:
+                self.add_task(path, *result)
+                inp.value = ""
+
+        self.push_screen(TaskEditScreen(f"New task for {path.name}", kind, inp.value, "Add to queue"), done)
+
+    @on(Button.Pressed, "#t-up")
+    def _t_up(self) -> None:
+        self._task_op(lambda p, tid: actions.move_task(self.store, p, tid, -1))
+
+    @on(Button.Pressed, "#t-down")
+    def _t_down(self) -> None:
+        self._task_op(lambda p, tid: actions.move_task(self.store, p, tid, 1))
+
+    @on(Button.Pressed, "#t-retry")
+    def _t_retry(self) -> None:
+        self._task_op(lambda p, tid: actions.retry(self.repo, p, tid))
+
+    @on(Button.Pressed, "#t-skip")
+    def _t_skip(self) -> None:
+        self._task_op(lambda p, tid: actions.skip(self.store, p, tid))
+
+    @on(Button.Pressed, "#t-remove")
+    def _t_remove(self) -> None:
+        self._task_op(lambda p, tid: actions.remove_task(self.store, p, tid))
+
+    @on(Button.Pressed, "#t-clear")
+    def _t_clear(self) -> None:
+        if self.current:
+            n = actions.clear_finished(self.store, self.current)
+            self.notify(f"Cleared {n} finished task(s)", timeout=2)
+            self.call_later(self.tick)
+
+    @on(Button.Pressed, "#t-edit")
+    def _t_edit(self) -> None:
+        path, tid = self.current, self.selected_task_id()
+        if not path or not tid:
+            return
+        t = self.store.load(path).task(tid)
+        if not t:
+            return
+
+        def done(result: tuple[str, str] | None) -> None:
+            if result:
+                actions.edit_task(self.store, path, tid, *result)
+                self.call_later(self.tick)
+
+        self.push_screen(TaskEditScreen("Edit task", t.kind, t.text), done)
+
+    def _task_op(self, fn) -> None:
+        path, tid = self.current, self.selected_task_id()
+        if path and tid:
+            fn(path, tid)
+            self._reset_sigs()
+            self.call_later(self.tick)
+
+    # ------------------------------------------------------------ diff
+
+    @on(TabbedContent.TabActivated, "#right")
+    def _tab(self, event: TabbedContent.TabActivated) -> None:
+        if event.tabbed_content.active == "tab-diff" and self._diff_for != self.current:
+            self.load_diff()
+
+    @on(Button.Pressed, "#btn-diff-refresh")
+    def _diff_refresh(self) -> None:
+        self.load_diff()
+
+    @work(thread=True, exclusive=True, group="diff")
+    def load_diff(self) -> None:
+        path = self.current
+        if path is None:
+            return
+        st = self.store.load(path)
+        wt = next((w for w in self.wts if w.path == path), None)
+        base = st.base or (git.current_branch(self.repo.root) if wt and not wt.is_main else "HEAD")
+        text = git.diff_against(path, base)
+        self.call_from_thread(self._show_diff, path, base, text)
+
+    def _show_diff(self, path: Path, base: str, text: str) -> None:
+        self._diff_for = path
+        log = self.query_one("#diff", RichLog)
+        log.clear()
+        self.query_one("#diff-title", Static).update(Text(f"Changes since {base}", style="bold"))
+        if not text.strip():
+            log.write(Text("No changes yet.", style="dim"))
+            return
+        for line in text.splitlines():
+            style = ""
+            if line.startswith("+++") or line.startswith("---") or line.startswith("diff --git"):
+                style = "bold"
+            elif line.startswith("+"):
+                style = "green"
+            elif line.startswith("-"):
+                style = "red"
+            elif line.startswith("@@"):
+                style = "cyan"
+            log.write(Text(line, style=style))
+        log.scroll_home(animate=False)
+
+    # ------------------------------------------------------------ top bar & misc buttons
+
+    def action_settings(self) -> None:
+        def done(_: None) -> None:
+            self.settings = load_settings()
+            self._header_sig = None
+            self._reset_sigs()
+
+        self.push_screen(SettingsScreen(self.repo, self.settings, self.current), done)
+
+    def action_help(self) -> None:
+        self.push_screen(HelpScreen())
+
+    @on(Button.Pressed)
+    def _buttons(self, event: Button.Pressed) -> None:
+        handlers = {
+            "btn-settings": self.action_settings,
+            "btn-help": self.action_help,
+            "btn-run": self.action_run,
+            "btn-pause": self.action_pause,
+            "btn-stop": self.action_stop,
+            "btn-chat": self.action_open_chat,
+            "btn-shell": self.action_shell,
+            "btn-editor": self.action_editor,
+            "btn-pin": self.action_pin,
+            "btn-remove": self.action_remove_worktree,
+        }
+        fn = handlers.get(event.button.id or "")
+        if fn:
+            fn()

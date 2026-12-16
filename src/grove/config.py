@@ -1,0 +1,300 @@
+"""Settings (config.toml, hand-edited) and default tasks (tasks.toml, edited from the TUI)."""
+
+from __future__ import annotations
+
+import os
+import re
+import shlex
+import shutil
+import tomllib
+from dataclasses import asdict, dataclass, field
+from importlib import resources
+from pathlib import Path
+
+import tomli_w
+
+WHEN_CHOICES = ("on_create", "before_each", "after_each", "at_end")
+WHEN_LABELS = {
+    "on_create": "When a worktree is created",
+    "before_each": "Before each prompt",
+    "after_each": "After each prompt",
+    "at_end": "When the queue is done",
+}
+KIND_CHOICES = ("prompt", "shell")
+ON_FAIL_CHOICES = ("stop", "continue", "fix")
+ON_FAIL_LABELS = {
+    "stop": "Stop the queue",
+    "continue": "Keep going",
+    "fix": "Ask the agent to fix it, then retry",
+}
+
+
+def config_dir() -> Path:
+    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(os.environ.get("GROVE_CONFIG_DIR") or Path(base) / "grove")
+
+
+@dataclass
+class Agent:
+    key: str
+    label: str
+    interactive: str
+    resume: str
+    run: str
+    run_continue: str
+    output: str = ""
+    stdin_prompt: str | None = None  # Windows .cmd shims: send the prompt on stdin, {prompt} -> this
+
+
+@dataclass
+class DefaultTask:
+    name: str
+    when: str
+    kind: str
+    run: str
+    enabled: bool = True
+    on_fail: str = "stop"
+    max_fixes: int = 3
+    scope: str = "global"  # "global" or "repo"; not written to file
+
+    def to_toml(self) -> dict:
+        d = asdict(self)
+        d.pop("scope")
+        if d["on_fail"] != "fix":
+            d.pop("max_fixes")
+        return d
+
+    @classmethod
+    def from_toml(cls, d: dict, scope: str) -> "DefaultTask":
+        when = d.get("when", "at_end")
+        kind = d.get("kind", "shell")
+        on_fail = d.get("on_fail", "stop")
+        return cls(
+            name=str(d.get("name", "Task")),
+            when=when if when in WHEN_CHOICES else "at_end",
+            kind=kind if kind in KIND_CHOICES else "shell",
+            run=str(d.get("run", "")),
+            enabled=bool(d.get("enabled", True)),
+            on_fail=on_fail if on_fail in ON_FAIL_CHOICES else "stop",
+            max_fixes=int(d.get("max_fixes", 3)),
+            scope=scope,
+        )
+
+
+BUILTIN_TASKS = [
+    DefaultTask(
+        name="Install dependencies",
+        when="on_create",
+        kind="shell",
+        run=(
+            "if [ -f pnpm-lock.yaml ]; then pnpm install; "
+            "elif [ -f yarn.lock ]; then yarn install; "
+            "elif [ -f package-lock.json ]; then npm ci; "
+            "elif [ -f uv.lock ]; then uv sync; "
+            "else echo 'nothing to install'; fi"
+        ),
+        enabled=False,
+    ),
+    DefaultTask(
+        name="Copy .env files",
+        when="on_create",
+        kind="shell",
+        run='for f in "$GROVE_REPO"/.env*; do [ -f "$f" ] && cp -n "$f" . && echo "copied $(basename "$f")"; done; true',
+        enabled=False,
+    ),
+    DefaultTask(
+        name="Commit",
+        when="after_each",
+        kind="shell",
+        run='git add -A && { git diff --cached --quiet && echo "nothing to commit"; } || git commit -m "$GROVE_TASK"',
+        on_fail="continue",
+    ),
+    DefaultTask(
+        name="Push",
+        when="at_end",
+        kind="shell",
+        run=(
+            'git remote get-url origin >/dev/null 2>&1 || { echo "no origin remote, not pushing"; exit 0; }; '
+            "git push -u origin HEAD"
+        ),
+    ),
+    DefaultTask(
+        name="Watch CI",
+        when="at_end",
+        kind="shell",
+        run="grove ci-wait",
+        on_fail="fix",
+        max_fixes=3,
+    ),
+    DefaultTask(
+        name="Open pull request",
+        when="at_end",
+        kind="shell",
+        run="gh pr view >/dev/null 2>&1 && echo 'PR already open' || gh pr create --fill",
+        enabled=False,
+    ),
+]
+
+
+def _builtin_settings() -> dict:
+    text = resources.files("grove").joinpath("default_config.toml").read_text(encoding="utf-8")
+    return tomllib.loads(text)
+
+
+@dataclass
+class Settings:
+    default_agent: str = ""
+    worktree_dir: str = "../{repo}.worktrees/{name}"
+    branch_prefix: str = ""
+    autostart: bool = True
+    notify: bool = True
+    open_mode: str = "auto"
+    editor: str = ""
+    fix_prompt: str = ""
+    agents: dict[str, Agent] = field(default_factory=dict)
+
+    def agent(self, key: str | None) -> Agent:
+        if key and key in self.agents:
+            return self.agents[key]
+        if self.default_agent in self.agents:
+            return self.agents[self.default_agent]
+        return next(iter(self.agents.values()))
+
+    @property
+    def needs_agent_choice(self) -> bool:
+        return self.default_agent not in self.agents
+
+    def installed_agents(self) -> list[Agent]:
+        return [a for a in self.agents.values() if agent_installed(a)]
+
+
+def agent_installed(agent: Agent) -> bool:
+    try:
+        exe = shlex.split(agent.run)[0]
+    except (ValueError, IndexError):
+        return False
+    return shutil.which(exe) is not None
+
+
+def set_default_agent(key: str) -> None:
+    """Change only the default_agent line of the user's config.toml, keeping everything else."""
+    ensure_user_files()
+    cfg = config_dir() / "config.toml"
+    text = cfg.read_text(encoding="utf-8")
+    line = f'default_agent = "{key}"'
+    pattern = re.compile(r"^default_agent\s*=.*$", re.M)
+    if pattern.search(text):
+        text = pattern.sub(line, text, count=1)
+    else:
+        text = line + "\n" + text
+    cfg.write_text(text, encoding="utf-8")
+
+
+def ensure_user_files() -> None:
+    """Write the starter config.toml and tasks.toml on first run."""
+    d = config_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    cfg = d / "config.toml"
+    if not cfg.exists():
+        cfg.write_text(
+            resources.files("grove").joinpath("default_config.toml").read_text(encoding="utf-8"), encoding="utf-8"
+        )
+    tasks = d / "tasks.toml"
+    if not tasks.exists():
+        write_tasks(tasks, BUILTIN_TASKS)
+
+
+def load_settings() -> Settings:
+    data = _builtin_settings()
+    user = config_dir() / "config.toml"
+    if user.exists():
+        try:
+            u = tomllib.loads(user.read_text(encoding="utf-8"))
+        except tomllib.TOMLDecodeError as e:
+            raise ConfigError(f"{user}: {e}") from e
+        agents = dict(data.get("agents", {}))
+        for k, v in u.get("agents", {}).items():
+            agents[k] = {**agents.get(k, {}), **v}
+        data.update(u)
+        data["agents"] = agents
+    agents = {}
+    for key, a in data.get("agents", {}).items():
+        if not a.get("run"):
+            continue
+        agents[key] = Agent(
+            key=key,
+            label=a.get("label", key),
+            interactive=a.get("interactive", key),
+            resume=a.get("resume", a.get("interactive", key)),
+            run=a["run"],
+            run_continue=a.get("run_continue", a["run"]),
+            output=a.get("output", ""),
+            stdin_prompt=a.get("stdin_prompt"),
+        )
+    if not agents:
+        raise ConfigError("no agents configured")
+    return Settings(
+        default_agent=data.get("default_agent", ""),
+        worktree_dir=data.get("worktree_dir", "../{repo}.worktrees/{name}"),
+        branch_prefix=data.get("branch_prefix", ""),
+        autostart=bool(data.get("autostart", True)),
+        notify=bool(data.get("notify", True)),
+        open_mode=data.get("open_mode", "auto"),
+        editor=data.get("editor", ""),
+        fix_prompt=data.get("fix_prompt", "").strip(),
+        agents=agents,
+    )
+
+
+class ConfigError(Exception):
+    pass
+
+
+def global_tasks_path() -> Path:
+    return config_dir() / "tasks.toml"
+
+
+def repo_tasks_path(state_root: Path) -> Path:
+    return state_root / "tasks.toml"
+
+
+def read_tasks(path: Path, scope: str) -> list[DefaultTask]:
+    if not path.exists():
+        return []
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        raise ConfigError(f"{path}: {e}") from e
+    return [DefaultTask.from_toml(t, scope) for t in data.get("task", [])]
+
+
+def write_tasks(path: Path, tasks: list[DefaultTask]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    header = (
+        "# Default tasks grove adds to every worktree's queue. Edit from the TUI (press d)\n"
+        "# or by hand. when: on_create | before_each | after_each | at_end\n"
+        "# kind: prompt (sent to the agent) | shell (run in the worktree)\n"
+        "# on_fail: stop | continue | fix (agent fixes it, then the end tasks run again)\n\n"
+    )
+    body = tomli_w.dumps({"task": [t.to_toml() for t in tasks]}, multiline_strings=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(header + body, encoding="utf-8")
+    tmp.replace(path)
+
+
+def load_default_tasks(state_root: Path | None) -> list[DefaultTask]:
+    """Global tasks, then repo tasks. A repo task with the same name replaces the global one."""
+    g = read_tasks(global_tasks_path(), "global")
+    r = read_tasks(repo_tasks_path(state_root), "repo") if state_root else []
+    names = {t.name for t in r}
+    return [t for t in g if t.name not in names] + r
+
+
+def load_task_lists(state_root: Path) -> list[DefaultTask]:
+    """Both scopes, unmerged, for the editor (which saves them back per scope)."""
+    return read_tasks(global_tasks_path(), "global") + read_tasks(repo_tasks_path(state_root), "repo")
+
+
+def save_default_tasks(state_root: Path, tasks: list[DefaultTask]) -> None:
+    write_tasks(global_tasks_path(), [t for t in tasks if t.scope == "global"])
+    write_tasks(repo_tasks_path(state_root), [t for t in tasks if t.scope == "repo"])

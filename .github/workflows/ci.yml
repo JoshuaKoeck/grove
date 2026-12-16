@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev]"
+      - run: |
+          git config --global user.email ci@example.com
+          git config --global user.name CI
+          git config --global init.defaultBranch main
+        shell: bash
+      - run: python -m pytest -q
+        timeout-minutes: 10
+
+  install:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      GROVE_SOURCE: git+https://github.com/${{ github.repository }}@${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: One-line install (macOS / Linux)
+        if: runner.os != 'Windows'
+        run: sh install.sh
+      - name: One-line install (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./install.ps1
+      - name: grove runs
+        shell: bash
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          grove --help
+          git config --global user.email ci@example.com
+          git config --global user.name CI
+          d="$(mktemp -d)" && cd "$d" && git init -q && git commit -q --allow-empty -m init
+          grove ls
+          grove add --shell --no-start "echo hello"
+          grove ls
