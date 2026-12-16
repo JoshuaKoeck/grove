@@ -1113,6 +1113,8 @@ class GroveApp(App[None]):
             self.close_term(self.term_current)
 
     def on_descendant_focus(self, event) -> None:
+        if not self.screen_stack:
+            return  # a late focus while grove shuts down
         self.screen.set_class(isinstance(event.widget, TerminalView), "-in-term")
 
     def action_command_palette(self) -> None:
