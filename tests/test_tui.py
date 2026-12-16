@@ -19,6 +19,21 @@ async def wait_for(pilot, cond, timeout=10.0):
     return False
 
 
+async def click(pilot, selector, **kw):
+    """Click once the target is on screen: a slow machine can lay out a new screen late."""
+
+    def ready():
+        try:
+            w = pilot.app.screen.query_one(selector)
+        except Exception:
+            return False
+        return w.region.area > 0
+
+    assert await wait_for(pilot, ready), f"{selector} never appeared"
+    await pilot.pause()
+    await pilot.click(selector, **kw)
+
+
 async def test_full_flow(env):
     repo = git.find_repo(env.root)
     store = Store(repo.state_root)
@@ -33,25 +48,25 @@ async def test_full_flow(env):
         await pilot.press("n")
         assert await wait_for(pilot, lambda: isinstance(app.screen, NewWorktreeScreen))
         app.screen.query_one("#name", Input).value = "login page"
-        await pilot.click("#create")
+        await click(pilot, "#create")
         assert await wait_for(pilot, lambda: app.query_one("#main").current == "detail")
         path = app.current
         assert path.name == "login-page" and path.exists()
         assert git.current_branch(path) == "login-page"
 
         # add a task and run it
-        await pilot.click("#add-input")
+        await click(pilot, "#add-input")
         app.query_one("#add-input", Input).value = "build the login form"
         await pilot.press("enter")
         assert await wait_for(pilot, lambda: [t.title for t in store.load(path).tasks] == ["build the login form"])
-        await pilot.click("#btn-run")
+        await click(pilot, "#btn-run")
         assert await wait_for(pilot, lambda: store.load(path).tasks[0].status == "done")
         assert await wait_for(pilot, lambda: any(i.task_data.status == "done" for i in app.query(TaskItem)))
         # its output is shown
         assert await wait_for(pilot, lambda: len(app.query_one("#log").lines) > 0)
 
         # pin it: it moves to the top of the sidebar
-        await pilot.click("#btn-pin")
+        await click(pilot, "#btn-pin")
         assert await wait_for(pilot, lambda: app._sidebar_keys and app._sidebar_keys[0] == path)
         assert store.load(path).pinned
 
@@ -60,13 +75,13 @@ async def test_full_flow(env):
         assert await wait_for(pilot, lambda: len(app.query(WtCard)) == 2)
         app.query_one("#ov-wt").value = path
         app.query_one("#ov-input", Input).value = "write tests"
-        await pilot.click("#ov-btn-add")
+        await click(pilot, "#ov-btn-add")
         assert await wait_for(pilot, lambda: len(store.load(path).tasks) == 2)
 
         # settings screen opens and closes
         await pilot.press("s")
         assert await wait_for(pilot, lambda: isinstance(app.screen, SettingsScreen))
-        await pilot.click("#close")
+        await click(pilot, "#close")
         assert await wait_for(pilot, lambda: not isinstance(app.screen, SettingsScreen))
 
 
@@ -78,7 +93,7 @@ async def test_first_run_asks_for_default_agent(env):
     app = GroveApp(repo)
     async with app.run_test(size=(140, 40)) as pilot:
         assert await wait_for(pilot, lambda: isinstance(app.screen, AgentPickerScreen))
-        await pilot.click(f"#agent-{app.screen.keys.index('fake')}")
+        await click(pilot, f"#agent-{app.screen.keys.index('fake')}")
         assert await wait_for(pilot, lambda: not isinstance(app.screen, AgentPickerScreen))
     assert config.load_settings().default_agent == "fake"
 
