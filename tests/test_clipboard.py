@@ -1,34 +1,14 @@
 import base64
 import os
-import sys
-import time
 
 import pytest
 
-from textual import events
-from textual.widgets import Input
 
-from grove import compat, git, term
-from grove.config import load_settings
-from grove.tui.app import GroveApp
-from grove.tui.copycheck import CopyCheck
-from grove.tui.screens import NativeSelectScreen
+from grove import compat, term
 
 
 def b64(text: str) -> bytes:
     return base64.b64encode(text.encode()).decode().encode()
-
-
-async def wait_for(pilot, cond, timeout=15.0):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        await pilot.pause(0.1)
-        try:
-            if cond():
-                return True
-        except Exception:
-            pass
-    return False
 
 
 def test_what_programs_copy_is_found_in_their_output():
@@ -77,28 +57,12 @@ def test_inside_tmux_its_clipboard_takes_it(monkeypatch, tmp_path):
 
 
 INNER = """
-from textual.app import App
 class Inner(App):
     def on_mount(self):
         self.copy_to_clipboard("copied by grove over there")
         self.set_timer(0.5, self.exit)
 Inner().run()
 """
-
-
-@pytest.mark.skipif(not term.supported() or compat.IS_WINDOWS, reason="needs a POSIX pseudo-terminal")
-async def test_a_program_in_the_panel_copies_to_your_clipboard(env, monkeypatch, tmp_path):
-    """grove (any Textual app, vim, tmux...) in the panel, as over SSH: what it copies reaches this clipboard."""
-    copied = []
-    monkeypatch.setattr(compat, "copy_text", lambda text: copied.append(text) or True)
-    script = tmp_path / "inner.py"
-    script.write_text(INNER)
-    app = GroveApp(git.find_repo(env.root))
-    async with app.run_test(size=(120, 36)) as pilot:
-        await pilot.pause(0.3)
-        app.open_interactive([sys.executable, str(script)], env.root, "inner", "test:inner")
-        assert await wait_for(pilot, lambda: "copied by grove over there" in copied), copied
-        assert app._clipboard == "copied by grove over there"
 
 
 def test_steps_for_the_terminal_grove_can_tell(monkeypatch):
@@ -125,88 +89,3 @@ def over_ssh(monkeypatch, local_copy=False):
     return calls
 
 
-async def test_every_way_and_a_check_that_stays_until_answered(env, monkeypatch):
-    calls = over_ssh(monkeypatch)
-    app = GroveApp(git.find_repo(env.root))
-    async with app.run_test(size=(140, 40)) as pilot:
-        await pilot.pause(0.3)
-        written = []
-        monkeypatch.setattr(app._driver, "write", lambda data: written.append(data))
-        card = app.query_one(CopyCheck)
-        assert not card.display
-        app.copy_to_clipboard("one")
-        assert await wait_for(pilot, lambda: card.display)
-        assert written == [compat.osc52("one")] and ("tmux", "one") in calls and ("local", "one") in calls
-        assert not [n for n in app._notifications if "F7" in n.message]  # no toast that goes before it's read
-
-        await pilot.pause(2)
-        app.copy_to_clipboard("two")
-        assert await wait_for(pilot, lambda: card.expected == "two")
-        await pilot.pause(1)
-        assert card.display  # it doesn't time out: it waits for an answer
-        region = card.region
-        assert region.right <= 140 and region.bottom <= 40 and region.x > 60  # in the bottom right
-
-        monkeypatch.setattr(app._driver, "_disable_mouse_support", lambda: None, raising=False)
-        monkeypatch.setattr(app._driver, "_enable_mouse_support", lambda: None, raising=False)
-        await pilot.click("#cc-select")  # select with the terminal instead: the card stays
-        assert await wait_for(pilot, lambda: isinstance(app.screen, NativeSelectScreen))
-        await pilot.press("x")
-        assert await wait_for(pilot, lambda: not isinstance(app.screen, NativeSelectScreen))
-        assert card.display
-
-        await pilot.click("#cc-ok")
-        assert await wait_for(pilot, lambda: not card.display)
-        assert load_settings().copy_checked
-        app.copy_to_clipboard("three")
-        await pilot.pause(0.5)
-        assert not card.display  # answered: not asked again
-
-
-async def test_pasting_checks_it(env, monkeypatch):
-    over_ssh(monkeypatch)
-    app = GroveApp(git.find_repo(env.root))
-    async with app.run_test(size=(140, 40)) as pilot:
-        await pilot.pause(0.3)
-        card = app.query_one(CopyCheck)
-        app.copy_to_clipboard("git push origin main\nsecond line")
-        assert await wait_for(pilot, lambda: card.display)
-        paste = app.query_one("#cc-paste", Input)
-        result = app.query_one("#cc-result")
-
-        paste.focus()
-        paste.post_message(events.Paste("something from before"))
-        assert await wait_for(pilot, lambda: "didn't take it" in str(result.render()))
-        assert card.display and not load_settings().copy_checked
-
-        paste.value = ""
-        await pilot.pause(0.1)
-        paste.post_message(events.Paste("git push origin main\nsecond line"))
-        assert await wait_for(pilot, lambda: "copying works" in str(result.render()))
-        assert await wait_for(pilot, lambda: not card.display)
-        assert load_settings().copy_checked
-
-
-async def test_no_check_where_grove_copies_itself(env, monkeypatch):
-    over_ssh(monkeypatch, local_copy=True)  # pbcopy and the like worked
-    app = GroveApp(git.find_repo(env.root))
-    async with app.run_test(size=(140, 40)) as pilot:
-        await pilot.pause(0.3)
-        app.copy_to_clipboard("here")
-        await pilot.pause(0.5)
-        assert not app.query_one(CopyCheck).display
-
-
-async def test_f7_hands_the_mouse_to_your_terminal(env, monkeypatch):
-    app = GroveApp(git.find_repo(env.root))
-    async with app.run_test(size=(120, 36)) as pilot:
-        await pilot.pause(0.3)
-        mouse = []
-        monkeypatch.setattr(app._driver, "_disable_mouse_support", lambda: mouse.append("off"), raising=False)
-        monkeypatch.setattr(app._driver, "_enable_mouse_support", lambda: mouse.append("on"), raising=False)
-        await pilot.press("f7")
-        assert await wait_for(pilot, lambda: isinstance(app.screen, NativeSelectScreen))
-        assert mouse == ["off"]
-        await pilot.press("v")  # any key gives it back, and does nothing else
-        assert await wait_for(pilot, lambda: not isinstance(app.screen, NativeSelectScreen))
-        assert mouse == ["off", "on"]

@@ -1,4 +1,4 @@
-"""Operations behind the TUI's buttons, kept free of UI code so they are easy to test."""
+"""Operations behind grove's buttons, kept free of UI code so they are easy to test."""
 
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ def create_worktree(
     agent: str,
     first_tasks: list[str] | None = None,
     branch: str | None = None,
+    title: str = "",
 ) -> Path:
     name = git.slugify(name)
     branch = branch or f"{settings.branch_prefix}{name}"
@@ -44,6 +45,7 @@ def create_worktree(
     with store.edit(path) as st:
         st.agent = agent
         st.base = base
+        st.title = title
         st.created = time.time()
         st.tasks = [runner.from_default(d) for d in defaults if d.enabled and d.when == "on_create"]
         for text in first_tasks or []:

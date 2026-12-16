@@ -5,19 +5,12 @@ import json
 import subprocess
 import sys
 import textwrap
-import time
 from pathlib import Path
 
 import pytest
-from textual.widgets import Checkbox, Input
 
-from grove import approvals, chats, config, git, recommend, runner
+from grove import approvals, chats, config, git, recommend
 from grove.config import load_settings
-from grove.formatters import MD, ClaudeStream, plain
-from grove.store import Store
-from grove.tui.app import GroveApp, last_line
-from grove.tui.recommend import RecommendScreen
-from grove.tui.screens import NewWorktreeScreen
 
 ANSWER = """I looked at **package.json** and the CI workflow.
 
@@ -227,104 +220,6 @@ def test_chats_and_queued_runs_get_the_settings_tools(env):
 # ---------------------------------------------------------------- in grove
 
 
-async def wait_for(pilot, cond, timeout=15.0):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        await pilot.pause(0.1)
-        try:
-            if cond():
-                return True
-        except Exception:
-            pass
-    return False
-
-
-async def test_recommend_tick_and_apply(env, stream):
-    repo = git.find_repo(env.root)
-    app = GroveApp(repo)
-    async with app.run_test(size=(150, 45)) as pilot:
-        await pilot.pause(0.5)
-        await pilot.click("#ov-recommend")
-        assert await wait_for(pilot, lambda: isinstance(app.screen, RecommendScreen))
-        screen = app.screen
-        assert await wait_for(pilot, lambda: len(screen.query(Checkbox)) == 3)
-        assert "Apply 3" in str(screen.query_one("#rec-apply").label)
-        assert "default_access" in str(screen.query_one("#rec-note").render())  # left out, and says so
-        screen.query_one("#rec-2", Checkbox).value = False  # not the branch prefix
-        assert await wait_for(pilot, lambda: "Apply 2" in str(screen.query_one("#rec-apply").label))
-        await pilot.click("#rec-apply")
-        assert await wait_for(pilot, lambda: not isinstance(app.screen, RecommendScreen))
-    tasks = config.read_tasks(config.repo_tasks_path(repo.state_root), "repo")
-    assert [t.name for t in tasks] == ["Install dependencies", "Test"]
-    assert load_settings().branch_prefix == ""
-
-
-async def test_suggestions_from_an_agent_wait_in_grove(env):
-    repo = git.find_repo(env.root)
-    app = GroveApp(repo)
-    async with app.run_test(size=(150, 45)) as pilot:
-        await pilot.pause(0.5)
-        btn = app.query_one("#btn-suggestions")
-        assert not btn.display
-        found, _ = recommend.check(
-            [{"type": "task", "name": "Lint", "when": "after_each", "kind": "shell", "run": "ruff check", "why": "w"}],
-            repo, load_settings(),
-        )
-        recommend.save_pending(repo, "Claude Code", "proj", found)
-        assert await wait_for(pilot, lambda: btn.display and "1 suggestion" in str(btn.label))
-        assert any("suggests 1 change" in n.message for n in app._notifications)
-        await pilot.click("#btn-suggestions")
-        assert await wait_for(pilot, lambda: isinstance(app.screen, RecommendScreen))
-        assert "from Claude Code" in str(app.screen.query_one(".title").render())
-        await pilot.click("#rec-close")  # Dismiss: they're gone
-        assert await wait_for(pilot, lambda: not btn.display)
-    assert recommend.pending_count(repo) == 0
-    assert config.read_tasks(config.repo_tasks_path(repo.state_root), "repo") == []
-
-
 # ---------------------------------------------------------------- Markdown in the output tab
 
 
-def test_the_agents_text_is_marked_as_markdown(tmp_path):
-    f = ClaudeStream()
-    out = f.feed(json.dumps({"type": "assistant", "message": {"content": [
-        {"type": "text", "text": "# Done\n\n- one\n- two"},
-        {"type": "tool_use", "name": "Bash", "input": {"command": "ls"}},
-    ]}}))
-    assert out == ["", MD + "# Done", MD, MD + "- one", MD + "- two", "⏺ Bash  ls"]
-    log = tmp_path / "log"
-    log.write_text("\n".join(out) + "\n" + MD + "the end\n", encoding="utf-8")
-    assert last_line(log) == "the end" and MD not in runner.tail(log)
-    assert plain(MD + "x") == "x" and plain("x") == "x"
-
-
-async def test_markdown_in_the_output_tab(env, stream):
-    stream.answer("## Summary\n\n- added the **login form**\n- `npm test` passes\n\n```js\nconst a = 1\n```")
-    repo = git.find_repo(env.root)
-    store = Store(repo.state_root)
-    app = GroveApp(repo)
-    async with app.run_test(size=(160, 45)) as pilot:
-        await pilot.pause(0.6)
-        await pilot.press("n")
-        assert await wait_for(pilot, lambda: isinstance(app.screen, NewWorktreeScreen))
-        app.screen.query_one("#name", Input).value = "md"
-        await pilot.pause(0.2)
-        await pilot.click("#create")
-        assert await wait_for(pilot, lambda: app.query_one("#main").current == "detail")
-        path = app.current
-        app.query_one("#add-input", Input).value = "summarise"
-        app.query_one("#add-input", Input).focus()
-        await pilot.press("enter")
-        assert await wait_for(pilot, lambda: store.load(path).tasks)
-        await pilot.click("#btn-run")
-        assert await wait_for(pilot, lambda: store.load(path).tasks[0].status == "done")
-
-        def shown():
-            return "\n".join(strip.text for strip in app.query_one("#log").lines)
-
-        assert await wait_for(pilot, lambda: "const a = 1" in shown())
-        text = shown()
-        assert "Summary" in text and "## Summary" not in text  # a heading, not its marks
-        assert "• added the login form" in text and "**" not in text
-        assert "⏺ Read  package.json" in text  # the agent's tool calls stay as they are
-        assert MD not in text

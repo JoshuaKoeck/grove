@@ -1,34 +1,11 @@
 import os
 import shutil
 import subprocess
-import sys
-import time
 from pathlib import Path
 
 import pytest
 
 from grove import alf, compat, computer, config, git, tools
-from grove.tui.app import GroveApp
-from grove.tui.computer import ComputerScreen
-from grove.tui.tools import ToolsScreen
-
-
-async def wait_for(pilot, cond, timeout=15.0):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        await pilot.pause(0.1)
-        try:
-            if cond():
-                return True
-        except Exception:  # not built yet
-            pass
-    return False
-
-
-async def click(pilot, selector):
-    """Click once it's laid out: a widget that's only just shown has no size for a moment."""
-    assert await wait_for(pilot, lambda: pilot.app.screen.query_one(selector).region.area > 0), f"{selector} never showed"
-    await pilot.click(selector)
 
 
 def fake_which(monkeypatch, *have):
@@ -100,57 +77,53 @@ def test_what_this_repo_needs(env, monkeypatch):
     assert tools.problems(settings, repo) == []
 
 
-async def test_missing_tools_are_offered_at_start_then_signed_in(env, monkeypatch):
-    use_claude_and_watch_ci(env)
-    cfg = env.config / "config.toml"
-    cfg.write_text(cfg.read_text().replace("check_tools = false", "check_tools = true"))
-    here = {"gh": "/bin/gh"}
-    monkeypatch.setattr(tools, "find", lambda key: here.get(key))
-    monkeypatch.setattr(tools, "signed_in", lambda key: True if key == "gh" else False if key in here else None)
-    monkeypatch.setattr(tools, "install_argv", lambda key: ["installer", key])
-    app = GroveApp(git.find_repo(env.root))
-    ran = []
-    app.open_interactive = lambda argv, cwd, label, key=None: ran.append((argv, key))  # type: ignore[method-assign]
-    async with app.run_test(size=(140, 44)) as pilot:
-        assert await wait_for(
-            pilot, lambda: isinstance(app.screen, ToolsScreen) and str(app.screen.query_one("#act-claude").label) == "Install"
-        )
-        assert "needs Claude Code" in str(app.screen.query_one(".message").render())
-        await click(pilot, "#act-claude")
-        assert await wait_for(pilot, lambda: bool(ran))
-        assert ran == [(["installer", "claude"], "tool:claude")]
-        here["claude"] = "/bin/claude"  # the installer worked: now it signs in
-        app._after_exit.pop("tool:claude")(0)
-        assert await wait_for(pilot, lambda: len(ran) == 2)
-        assert ran[1] == (["/bin/claude", "auth", "login"], "tool:claude")
-        app._after_exit.pop("tool:claude")(0)  # signed in: the list again
-        assert await wait_for(pilot, lambda: isinstance(app.screen, ToolsScreen))
-        await click(pilot, "#done")
-
-
-async def test_dont_ask_again(env, monkeypatch):
-    use_claude_and_watch_ci(env)
-    monkeypatch.setattr(tools, "find", lambda key: None)
-    app = GroveApp(git.find_repo(env.root))
-    async with app.run_test(size=(140, 44)) as pilot:
-        await pilot.pause(0.3)
-        app.action_tools(auto=True)
-        assert await wait_for(pilot, lambda: isinstance(app.screen, ToolsScreen) and bool(app.screen.query("#never")))
-        await click(pilot, "#never")
-        await pilot.pause(0.2)
-    assert "check_tools = false" in (env.config / "config.toml").read_text()
-    assert not config.load_settings().check_tools
-
-
 def test_the_setup_that_runs_on_the_computer(env):
     script = computer.setup_script()
-    assert "GH_APT" not in script and "SESSION_NAME" not in script and "tmux new-session -A -s grove" in script
+    assert "GH_APT" not in script and "SESSION_NAME" not in script
+    assert "tmux new-session -d -s grove" in script and "grove url --wait" in script  # grove's server, then its link
     if shutil.which("bash") and not compat.IS_WINDOWS:
         subprocess.run(["bash", "-n"], input=script, text=True, check=True)
     git.git("remote", "add", "origin", "git@github.com:acme/shop.git", cwd=env.root)
     assert computer.clone_url(env.root) == "https://github.com/acme/shop.git"
     git.git("remote", "set-url", "origin", "https://gitlab.com/acme/shop.git", cwd=env.root)
     assert computer.clone_url(env.root) == "https://gitlab.com/acme/shop.git"
+
+
+@pytest.mark.skipif(not shutil.which("bash") or compat.IS_WINDOWS, reason="the computer runs bash")
+def test_the_setup_starts_grove_once_and_gives_its_link(env, tmp_path):
+    """On the computer: grove's server in tmux (an older grove there makes way), this repository in
+    its list, and the link printed. Run again, grove is up: just the repository and the link."""
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    log = tmp_path / "calls.txt"
+    up = tmp_path / "up"
+    (bin_ / "tmux").write_text(f'#!/bin/sh\necho "tmux $*" >> "{log}"\n[ "$1" = new-session ] && touch "{up}"\nexit 0\n')
+    (bin_ / "grove").write_text(
+        f'#!/bin/sh\necho "grove $*" >> "{log}"\n'
+        f'if [ "$1" = url ]; then [ -e "{up}" ] && echo "https://grove-x--7300.example.com/?k=KEY" && exit 0; exit 1; fi\n'
+    )
+    (bin_ / "gh").write_text("#!/bin/sh\nexit 1\n")  # not signed in
+    for f in bin_.iterdir():
+        f.chmod(0o755)
+    home = tmp_path / "home"  # its own: the script puts ~/.local/bin first, and this computer may have a grove there
+    home.mkdir()
+    run = lambda: subprocess.run(  # noqa: E731
+        ["bash", "-c", computer.setup_script(), "grove-setup", "", str(env.root)],
+        env={**os.environ, "HOME": str(home), "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True, text=True)
+
+    r = run()
+    calls = log.read_text().splitlines()
+    assert r.returncode == 0, r.stderr
+    assert "tmux kill-session -t grove" in calls
+    assert any(c.startswith("tmux new-session -d -s grove") and "grove . --no-open" in c for c in calls)
+    assert "https://grove-x--7300.example.com/?k=KEY" in r.stdout
+
+    log.write_text("")
+    r = run()
+    calls = log.read_text().splitlines()
+    assert not any(c.startswith("tmux") for c in calls)  # it's up: left alone
+    assert f"grove {env.root} --no-open" in calls and "?k=KEY" in r.stdout
 
 
 def test_making_a_computer_and_opening_grove_on_it(env, monkeypatch):
@@ -164,7 +137,7 @@ def test_making_a_computer_and_opening_grove_on_it(env, monkeypatch):
             return real_run(argv, cwd=cwd, **kw)
         calls.append(argv)
         if argv[1] == "cp":
-            assert "tmux new-session" in (Path(cwd) / argv[2]).read_text()
+            assert "tmux new-session -d" in (Path(cwd) / argv[2]).read_text()
         return subprocess.CompletedProcess(argv, 0)
 
     monkeypatch.setattr(computer.subprocess, "run", run)
@@ -179,44 +152,3 @@ def test_making_a_computer_and_opening_grove_on_it(env, monkeypatch):
     assert [c[1] for c in calls] == ["cp", "ssh"]
 
 
-async def test_the_card_and_its_dialog(env, monkeypatch):
-    cfg = env.config / "config.toml"
-    cfg.write_text(cfg.read_text().replace("alf_ad = false", "alf_ad = true"))
-    monkeypatch.delenv("GROVE_ON_ALF", raising=False)
-    monkeypatch.setattr(alf, "cli", lambda: "alf")
-    monkeypatch.setattr(alf, "signed_in", lambda: True)
-    monkeypatch.setattr(computer, "computers", lambda: [{"name": "old-box", "state": "stopped"}])
-    app = GroveApp(git.find_repo(env.root))
-    ran = []
-    app.open_interactive = lambda argv, cwd, label, key=None: ran.append((argv, key))  # type: ignore[method-assign]
-    async with app.run_test(size=(140, 44)) as pilot:
-        ad = app.query_one("#alf-ad")
-        assert await wait_for(pilot, lambda: ad.display)
-        assert ad.region.right <= 140 and ad.region.bottom <= 43  # bottom right, above the footer
-        await click(pilot, "#ad-setup")
-        assert await wait_for(pilot, lambda: isinstance(app.screen, ComputerScreen) and bool(app.screen.existing))
-        assert str(app.screen.query_one("#pc-go").label) == "Create it"
-        app.screen.query_one("#pc-name").value = "old-box"
-        await pilot.pause(0.2)
-        assert str(app.screen.query_one("#pc-go").label) == "Open grove on it"
-        app.screen.query_one("#pc-name").value = "grove"
-        await pilot.pause(0.2)
-        await click(pilot, "#pc-go")
-        assert await wait_for(pilot, lambda: bool(ran))
-        argv, key = ran[0]
-        assert argv[1:4] == ["-m", "grove", "_computer"] and argv[-1] == "--create" and key == "alf-computer:grove"
-        await click(pilot, "#ad-close")
-        await pilot.pause(0.2)
-        assert not ad.display
-    assert not config.load_settings().alf_ad
-
-
-@pytest.mark.parametrize("on_alf", [True])
-async def test_no_card_on_an_alf_computer(env, monkeypatch, on_alf):
-    cfg = env.config / "config.toml"
-    cfg.write_text(cfg.read_text().replace("alf_ad = false", "alf_ad = true"))
-    monkeypatch.setenv("GROVE_ON_ALF", "1")
-    app = GroveApp(git.find_repo(env.root))
-    async with app.run_test(size=(140, 44)) as pilot:
-        await pilot.pause(1.2)
-        assert not app.query_one("#alf-ad").display

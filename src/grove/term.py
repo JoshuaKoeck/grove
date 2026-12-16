@@ -1,8 +1,8 @@
-"""A program on a pseudo-terminal, with its screen kept by pyte (an xterm emulator).
+"""A program on a pseudo-terminal, for grove's terminals in the browser (xterm.js draws them).
 
-This is what runs a chat, an agent or a shell inside grove: the program sees a real terminal of
-the panel's size, and the panel draws pyte's copy of its screen. POSIX systems use a pty;
-Windows uses ConPTY through pywinpty.
+This is what runs a chat, an agent or a shell: the program sees a real terminal of the page's size,
+and what it prints goes to the page as it comes. POSIX systems use a pty; Windows uses ConPTY
+through pywinpty.
 """
 
 from __future__ import annotations
@@ -16,25 +16,6 @@ import sys
 import threading
 import time
 from typing import Callable
-
-import pyte
-from pyte.screens import Margins, StaticDefaultDict
-
-
-def _private(mode: int) -> int:
-    return mode << 5  # how pyte keeps DEC private modes
-
-
-CURSOR_KEYS = _private(1)  # DECCKM: arrows send ESC O A
-BRACKETED_PASTE = _private(2004)
-FOCUS_EVENTS = _private(1004)
-MOUSE_MODES = (_private(9), _private(1000), _private(1002), _private(1003))
-MOUSE_DRAG = (_private(1002), _private(1003))
-MOUSE_SGR = _private(1006)
-ALT_SCREEN = (1049, 1047, 47)
-
-HISTORY = 5000
-
 
 def supported() -> bool:
     if os.name != "nt":
@@ -55,7 +36,7 @@ OSC52_MAX = 8 * 1024 * 1024  # an unfinished one longer than this is dropped
 
 def clipboard_writes(buf: bytes) -> tuple[list[str], bytes]:
     """The texts programs copied (OSC 52) in buf, and the start of one not finished yet (for the
-    next read). Asking to read the clipboard ("?") is ignored: a program in the panel never gets it."""
+    next read). Asking to read the clipboard ("?") is ignored: a program in a terminal never gets it."""
     texts = []
     for m in OSC52.finditer(buf):
         payload = m.group(1)
@@ -72,106 +53,6 @@ def clipboard_writes(buf: bytes) -> tuple[list[str], bytes]:
         if buf.endswith(OSC52_START[:k]):
             return texts, buf[-k:]
     return texts, b""
-
-
-class Screen(pyte.HistoryScreen):
-    """pyte's screen plus what agents' terminal apps use: the alternate screen, answers to their
-    queries, a title and the bell. Scrollback only keeps the main screen."""
-
-    def __init__(self, columns: int, lines: int, reply: Callable[[str], None]) -> None:
-        super().__init__(columns, lines, history=HISTORY, ratio=0.5)
-        self._reply = reply
-        self.alt = False
-        self._main: tuple[dict, object] | None = None
-        self.title = ""
-        self.bells = 0
-
-    def write_process_input(self, data: str) -> None:
-        self._reply(data)
-
-    def resize(self, lines: int | None = None, columns: int | None = None) -> None:
-        """Shrink as terminals do: drop the empty rows below the cursor first, then scroll the rest
-        off the top into the scrollback (pyte drops them from the top, lost, even when they hold
-        everything on screen and the rows below are empty)."""
-        lines = lines or self.lines
-        if lines < self.lines:
-            old = self.lines
-            below = max(0, old - 1 - self.cursor.y)
-            cut = min(below, old - lines)  # empty rows under the cursor: just go
-            for y in range(old - cut, old):
-                self.buffer.pop(y, None)
-            extra = old - cut - lines  # rows that still don't fit: into the scrollback
-            if extra > 0:
-                if not self.alt:
-                    for y in range(extra):
-                        self.history.top.append(self.buffer[y])
-                rows = {y - extra: self.buffer[y] for y in range(extra, old - cut) if y in self.buffer}
-                self.buffer.clear()
-                self.buffer.update(rows)
-                self.cursor.y = max(0, self.cursor.y - extra)
-            self.lines = lines
-            self.dirty.update(range(lines))
-            self.set_margins()
-        super().resize(lines, columns)
-
-    def set_title(self, param: str) -> None:
-        self.title = param
-
-    def bell(self, *args, **kwargs) -> None:
-        self.bells += 1
-
-    def set_mode(self, *modes: int, **kwargs) -> None:
-        if kwargs.get("private") and any(m in ALT_SCREEN for m in modes):
-            self._enter_alt()
-            modes = tuple(m for m in modes if m not in ALT_SCREEN)
-        super().set_mode(*modes, **kwargs)
-
-    def reset_mode(self, *modes: int, **kwargs) -> None:
-        if kwargs.get("private") and any(m in ALT_SCREEN for m in modes):
-            self._leave_alt()
-            modes = tuple(m for m in modes if m not in ALT_SCREEN)
-        super().reset_mode(*modes, **kwargs)
-
-    def _enter_alt(self) -> None:
-        if self.alt:
-            return
-        saved = {}
-        for y, row in self.buffer.items():
-            copy = StaticDefaultDict(row.default)
-            copy.update(row)
-            saved[y] = copy
-        self._main = (saved, self.cursor)
-        self.cursor = pyte.screens.Cursor(self.cursor.x, self.cursor.y, self.cursor.attrs)
-        self.alt = True
-        self.erase_in_display(2)
-
-    def _leave_alt(self) -> None:
-        if not self.alt:
-            return
-        self.alt = False
-        if self._main:
-            rows, cursor = self._main
-            self.buffer.clear()
-            self.buffer.update(rows)
-            self.cursor = cursor  # type: ignore[assignment]
-            self._main = None
-        self.dirty.update(range(self.lines))
-
-    def index(self) -> None:
-        if self.alt:
-            pyte.Screen.index(self)
-        else:
-            super().index()
-
-    def erase_in_display(self, how: int = 0, *args, **kwargs) -> None:
-        if how == 3:  # clear the scrollback
-            self.history.top.clear()
-            self.dirty.update(range(self.lines))
-            return
-        super().erase_in_display(how, *args, **kwargs)
-
-    def after_event(self, event: str) -> None:
-        pass  # pyte trims lines here after paging; grove never pages pyte's history
 
 
 # ---------------------------------------------------------------- processes
@@ -305,36 +186,34 @@ class _WinPty:
 
 
 class Session:
-    """One program in one terminal. on_output and on_exit are called from the reader thread."""
+    """One program in one terminal. on_output gets what it prints (raw bytes, from the reader thread),
+    on_exit its exit code once it has ended."""
 
     def __init__(
         self,
         argv: list[str],
         cwd: str,
-        rows: int,
-        cols: int,
-        on_output: Callable[[], None] = lambda: None,
-        on_exit: Callable[[int], None] = lambda code: None,
+        rows: int = 30,
+        cols: int = 100,
         env: dict[str, str] | None = None,
-        on_copy: Callable[[str], None] = lambda text: None,
+        on_output: Callable[[bytes], None] = lambda raw: None,
+        on_exit: Callable[[int], None] = lambda code: None,
     ) -> None:
         self.argv = argv
-        self.lock = threading.RLock()
-        self.screen = Screen(cols, rows, self.write)
+        self.size = (rows, cols)
         self.alive = True
         self.exit_code: int | None = None
         self._on_output = on_output
         self._on_exit = on_exit
-        self._on_copy = on_copy
-        self._osc = b""  # the start of an OSC 52 not finished in the last read
         env = dict(os.environ if env is None else env)
         env.update(TERM="xterm-256color", COLORTERM="truecolor")
+        if "UTF-8" not in (env.get("LC_ALL", "") + env.get("LC_CTYPE", "") + env.get("LANG", "")).upper():
+            env["LANG"] = "C.UTF-8" if sys.platform != "darwin" else "en_US.UTF-8"
         # COLUMNS / LINES would win over the terminal's size, and not follow a resize
         for k in ("COLUMNS", "LINES", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "TMUX", "TMUX_PANE"):
             env.pop(k, None)
         backend = _WinPty if os.name == "nt" else _PosixPty
         self.pty = backend(argv, cwd, env, rows, cols)
-        self.stream: pyte.Stream = pyte.Stream(self.screen) if self.pty.text else pyte.ByteStream(self.screen)
         self.thread = threading.Thread(target=self._read, name="grove-term", daemon=True)
         self.thread.start()
 
@@ -343,24 +222,12 @@ class Session:
             data = self.pty.read()
             if not data:
                 break
-            with self.lock:
-                self.stream.feed(data)
-            self._clipboard(data)
-            self._on_output()
+            self._on_output(data.encode("utf-8", "replace") if isinstance(data, str) else data)
         code = self.pty.wait()
         self.pty.close()
         self.exit_code = code
         self.alive = False
         self._on_exit(code)
-
-    def _clipboard(self, data: bytes | str) -> None:
-        """Pass on what programs copy (OSC 52), as a terminal does: grove inside, over SSH, say."""
-        raw = data.encode("utf-8", "replace") if isinstance(data, str) else data
-        if not self._osc and OSC52_START not in raw and b"\x1b" not in raw[-len(OSC52_START):]:
-            return
-        texts, self._osc = clipboard_writes(self._osc + raw)
-        for text in texts:
-            self._on_copy(text)
 
     def write(self, data: str) -> None:
         if self.alive and data:
@@ -368,24 +235,21 @@ class Session:
 
     def resize(self, rows: int, cols: int) -> None:
         rows, cols = max(rows, 2), max(cols, 10)
-        with self.lock:
-            if (rows, cols) == (self.screen.lines, self.screen.columns):
-                return
-            self.screen.resize(lines=rows, columns=cols)
-            self.screen.dirty.update(range(rows))
-        self.pty.resize(rows, cols)
+        if (rows, cols) != self.size:
+            self.size = (rows, cols)
+            self.pty.resize(rows, cols)
 
     def terminate(self) -> None:
         if self.alive:
             self.pty.terminate()
 
-    def mode(self, flag: int) -> bool:
-        return flag in self.screen.mode
 
-    def text(self) -> str:
-        """The screen as plain text (for tests and debugging)."""
-        with self.lock:
-            return "\n".join(self.screen.display).rstrip()
+ANSI = re.compile(r"\x1b(\[[0-9;?<>=]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|[()][0-9A-Za-z]|[@-Z\\-_=>])")
 
 
-__all__ = ["Margins", "Screen", "Session", "supported"]
+def plain_text(raw: bytes) -> str:
+    """What a terminal's output says, without its escape codes (for finding words in it)."""
+    return ANSI.sub("", raw.decode("utf-8", "replace")).replace("\r", "")
+
+
+__all__ = ["Session", "clipboard_writes", "plain_text", "supported"]

@@ -1,14 +1,13 @@
-"""grove in your browser: a page beside grove, like an app's preview pane.
+"""Previews: your dev servers and the files agents show you, on a port of their own.
 
-grove serves it on one port (7300, or the next free one) of the machine it runs on. On an Alf
-computer grove shares that port (`computer share`), which gives it an https address only your
-organization's people can open, signed in; elsewhere it's http://localhost:7300 (over SSH, forward
-the port). Either way a key in the link (kept in .git/grove/panel.json) keeps everyone else out.
+grove's app is on one port (7300); this is on the next (7301). A dev server is passed through it,
+so that one port reaches every dev server (which one is a cookie, grove_port), and an agent's HTML
+pages and pictures are served from it too. It's another origin than grove's app on purpose: what
+runs in your app (its own scripts, or a library's) can't reach grove's terminals from there.
+A key (in the link grove's app makes) keeps everyone else out.
 
-For the worktree open in grove (the page follows along) it shows:
-- Preview: a dev server running in the worktree. It's passed through the panel's own address, so
-  one port reaches every dev server; which one is a cookie (grove_port).
-- Files: what the agent showed you (its `show` tool, in approvals.py) and the images changed lately.
+Also here: the feed of what agents showed you (their `show` tool, in approvals.py), and finding the
+dev servers each worktree runs.
 """
 
 from __future__ import annotations
@@ -28,23 +27,22 @@ import time
 import uuid
 from email.utils import formatdate
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from importlib import resources
 from pathlib import Path
-from urllib.parse import parse_qs, quote, unquote, urlsplit
+from typing import Callable
+from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import git
-from .store import Store, key_for
+from .. import git
+from ..store import key_for
 
-PORT = 7300
-TRIES = 20
 PREFIX = "/_grove"
-KEY_COOKIE = "grove_key"
+KEY_COOKIE = "grove_pkey"
+APP_COOKIE = "grove_key"  # grove's app's (on localhost every port shares cookies): never passed on
 PORT_COOKIE = "grove_port"
 IMAGES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif", ".bmp", ".ico"}
 VIDEOS = {".mp4", ".webm", ".mov", ".ogg"}
 PAGES = {".html", ".htm"}
 MARKDOWN = {".md", ".markdown", ".mdx"}
-# Files the panel won't hand out unless the agent showed that very file
+# Files grove won't hand out unless the agent showed that very file
 SECRET = re.compile(
     r"(^|/)(\.env(\..*)?|.*\.(pem|key|p12|pfx|keystore)|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|\.netrc|\.npmrc|"
     r"\.pypirc|\.git-credentials|credentials(\.\w+)?|secrets?(\.\w+)?)$",
@@ -90,7 +88,7 @@ def parse_target(what: str) -> tuple[str, dict]:
 
 
 def add_shown(state_root: Path, wt_path: Path | str, what: str, caption: str = "", by: str = "") -> dict:
-    """Put something in the worktree's feed. A file outside the worktree is copied, so the panel
+    """Put something in the worktree's feed. A file outside the worktree is copied, so grove
     only ever hands out the worktree's files and what was shown."""
     kind, item = parse_target(what)
     item_id = uuid.uuid4().hex[:10]
@@ -150,32 +148,7 @@ def kind_of(name: str) -> str:
     return "text"
 
 
-# ---------------------------------------------------------------- the panel's address
-
-
-def info_path(state_root: Path) -> Path:
-    return state_root / "panel.json"
-
-
-def read_info(state_root: Path) -> dict:
-    try:
-        return json.loads(info_path(state_root).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-
-
-def link(state_root: Path) -> str:
-    """The address grove's panel has for you, when grove is open (for the agent to pass on)."""
-    info = read_info(state_root)
-    pid = info.get("pid")
-    if not info.get("url") or not isinstance(pid, int):
-        return ""
-    try:
-        if sys.platform != "win32":
-            os.kill(pid, 0)
-    except OSError:
-        return ""
-    return info["url"]
+# ---------------------------------------------------------------- on an Alf computer
 
 
 def on_alf() -> bool:
@@ -346,209 +319,37 @@ def recent_images(path: Path, hours: int = 24, limit: int = 60) -> list[dict]:
 # ---------------------------------------------------------------- the server
 
 
-class Panel:
-    """The server, in a thread of grove's own process. grove tells it which worktrees there are and
-    which one is open; it hands out its address."""
+class Preview:
+    """The preview server. file_for(repo, wt, rel) finds a worktree's file (None: not one to show);
+    own_ports are grove's, never passed through."""
 
-    def __init__(self, repo: git.Repo, port: int = PORT):
-        self.repo = repo
-        self.store = Store(repo.state_root)
-        self.wanted = port
+    def __init__(self, key: str, file_for: Callable[[str, str, str], Path | None],
+                 copy_for: Callable[[str, str], Path | None], own_ports: Callable[[], set[int]]) -> None:
+        self.key = key
+        self.file_for = file_for
+        self.copy_for = copy_for
+        self.own_ports = own_ports
         self.port = 0
-        self.url = ""  # the address you open (with the key)
-        self.base = ""  # without it
-        self.shared = False  # an Alf address
-        info = read_info(repo.state_root)
-        self.key = info.get("key") or secrets.token_urlsafe(18)
-        self.worktrees: list[git.Worktree] = []
-        self.current: Path | None = None
-        self.version = 1
-        self.cond = threading.Condition()
-        self.clients = 0
-        self.closing = False
         self._server: ThreadingHTTPServer | None = None
-        self._ports: dict[int, tuple[str, str]] = {}
-        self._ports_at = 0.0
-        self._sig: object = None
 
-    # -------------------------------------------------- running
-
-    def start(self) -> bool:
-        for port in range(self.wanted, self.wanted + TRIES):
+    def start(self, host: str, port: int, tries: int = 20) -> bool:
+        for p in range(port, port + tries):
             try:
-                server = ThreadingHTTPServer(("127.0.0.1", port), _Handler)
+                server = ThreadingHTTPServer((host, p), _Handler)
             except OSError:
                 continue
             server.daemon_threads = True
-            server.panel = self  # type: ignore[attr-defined]
-            self._server, self.port = server, port
-            break
-        else:
-            return False
-        self.base = f"http://localhost:{self.port}"
-        self._save()
-        threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True).start()
-        threading.Thread(target=self._watch, daemon=True).start()
-        if on_alf():  # shared before (it stays shared): its address
-            threading.Thread(target=self._find_share, daemon=True).start()
-        return True
-
-    def _find_share(self) -> None:
-        shared = alf_shared(self.port)
-        if shared and not self.shared:
-            self.base, self.shared = shared, True
-            self._save()
+            server.preview = self  # type: ignore[attr-defined]
+            self._server, self.port = server, p
+            threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True).start()
+            return True
+        return False
 
     def stop(self) -> None:
-        with self.cond:
-            self.closing = True
-            self.cond.notify_all()
         if self._server is not None:
             self._server.shutdown()
             self._server.server_close()
             self._server = None
-        info = read_info(self.repo.state_root)
-        if info.get("pid") == os.getpid():
-            info.pop("pid", None)
-            self._write(info)
-
-    def share(self) -> str:
-        """On an Alf computer: the https address (shared now if it isn't yet)."""
-        if on_alf() and not self.shared:
-            self.base, self.shared = alf_share(self.port), True
-            self._save()
-        return self.url
-
-    def _save(self) -> None:
-        self.url = f"{self.base}{PREFIX}/?k={self.key}"
-        self._write({"port": self.port, "key": self.key, "url": self.url, "shared": self.shared, "pid": os.getpid()})
-
-    def _write(self, info: dict) -> None:
-        f = info_path(self.repo.state_root)
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps(info), encoding="utf-8")
-        try:
-            os.chmod(f, 0o600)
-        except OSError:
-            pass
-
-    # -------------------------------------------------- what grove tells it
-
-    def set_worktrees(self, wts: list[git.Worktree]) -> None:
-        if [w.path for w in wts] != [w.path for w in self.worktrees]:
-            self.worktrees = list(wts)
-            self.bump()
-
-    def set_current(self, path: Path | None) -> None:
-        if path is not None and path != self.current:
-            self.current = path
-            self.bump()
-
-    def bump(self) -> None:
-        with self.cond:
-            self.version += 1
-            self.cond.notify_all()
-
-    def _watch(self) -> None:
-        """While a page is open: notice what the agent showed, tasks moving on and dev servers
-        starting or stopping, and tell the page."""
-        ports: tuple = ()
-        while not self.closing:
-            try:
-                if self.clients:  # (looking for dev servers costs a little: only for a page)
-                    ports = tuple(sorted(self.ports(fresh=True)))
-                sig = (self._feed_sig(), ports)
-            except Exception:
-                sig = self._sig
-            if self._sig is not None and sig != self._sig:
-                self.bump()
-            self._sig = sig
-            time.sleep(1.5)
-
-    def _feed_sig(self) -> tuple:
-        out = []
-        for w in self.worktrees:
-            for f in (feed_path(self.repo.state_root, w.path), self.store.dir(w.path) / "state.json"):
-                try:
-                    out.append(f.stat().st_mtime_ns)
-                except OSError:
-                    out.append(0)
-        return tuple(out)
-
-    def ports(self, fresh: bool = False) -> dict[int, tuple[str, str]]:
-        if fresh or time.monotonic() - self._ports_at > 2:
-            self._ports, self._ports_at = listening(), time.monotonic()
-        return self._ports
-
-    # -------------------------------------------------- what the page reads
-
-    def worktree(self, key: str) -> git.Worktree | None:
-        return next((w for w in self.worktrees if key_for(w.path) == key), None)
-
-    def state(self, key: str) -> dict:
-        found = self.ports()
-        wts = [
-            {"key": key_for(w.path), "name": w.name, "branch": w.branch, "main": w.is_main,
-             "ports": ports_in(w.path, found, skip=self.port)}
-            for w in self.worktrees
-        ]
-        following = key_for(self.current) if self.current is not None else ""
-        wt = self.worktree(key) or self.worktree(following) or (self.worktrees[0] if self.worktrees else None)
-        out: dict = {"version": self.version, "repo": self.repo.name, "following": following, "worktrees": wts}
-        if wt is None:
-            return out
-        wkey = key_for(wt.path)
-        shown, same = [], set()
-        for item in load_shown(self.repo.state_root, wt.path):
-            what = (item.get("kind"), item.get("path") or item.get("copy"), item.get("port"), item.get("page"), item.get("url"))
-            if what in same:
-                continue  # shown again: the newest is enough
-            same.add(what)
-            if item.get("kind") == "file":
-                name = item.get("path") or item.get("copy", "")
-                item["name"] = Path(name).name
-                item["type"] = kind_of(name)
-                item["src"] = (f"{PREFIX}/file/{wkey}/{quote(item['path'])}" if item.get("path")
-                               else f"{PREFIX}/copy/{quote(item.get('copy', ''))}")
-            shown.append(item)
-        try:
-            shown_paths = {i.get("path") for i in shown}
-            images = [i for i in recent_images(wt.path) if i["path"] not in shown_paths]
-        except Exception:
-            images = []
-        for img in images:
-            img["src"] = f"{PREFIX}/file/{wkey}/{quote(img['path'])}"
-            img["name"] = Path(img["path"]).name
-        out["wt"] = {"key": wkey, "name": wt.name, "shown": shown, "images": images}
-        return out
-
-    def file_for(self, key: str, rel: str) -> Path | None:
-        """A worktree's file the page may have: not .git's, and nothing secret-looking unless the
-        agent showed that very file."""
-        wt = self.worktree(key)
-        if wt is None:
-            return None
-        root = wt.path.resolve()
-        p = (root / rel).resolve()
-        if root not in p.parents or not p.is_file():
-            return None
-        relp = p.relative_to(root).as_posix()
-        if relp == ".git" or relp.startswith(".git/"):
-            return None
-        if SECRET.search(relp):
-            shown = {i.get("path") for i in load_shown(self.repo.state_root, wt.path)}
-            if relp not in shown:
-                return None
-        return p
-
-    def copy_for(self, rel: str) -> Path | None:
-        root = (self.repo.state_root / "shown" / "files").resolve()
-        p = (root / rel).resolve()
-        return p if root in p.parents and p.is_file() else None
-
-
-def _page() -> bytes:
-    return resources.files("grove").joinpath("panel.html").read_bytes()
 
 
 def _cookies(header: str) -> dict[str, str]:
@@ -573,9 +374,9 @@ def _local_location(value: str, port: int) -> str:
 
 class _Handler(BaseHTTPRequestHandler):
     server_version = "grove"
-    panel: Panel
+    preview: Preview
 
-    def log_message(self, format: str, *args: object) -> None:  # quiet: grove's screen is a TUI
+    def log_message(self, format: str, *args: object) -> None:
         pass
 
     def do_GET(self) -> None:
@@ -586,45 +387,45 @@ class _Handler(BaseHTTPRequestHandler):
     # -------------------------------------------------- routing
 
     def _route(self) -> None:
-        self.panel = self.server.panel  # type: ignore[attr-defined]
+        self.preview = self.server.preview  # type: ignore[attr-defined]
         u = urlsplit(self.path)
         cookies = _cookies(self.headers.get("Cookie", ""))
         mine = u.path == PREFIX or u.path.startswith(PREFIX + "/")
         query = parse_qs(u.query)
         given = (query.get("k") or [""])[0] if mine else ""
-        if given and secrets.compare_digest(given, self.panel.key):
-            return self._redirect(f"{PREFIX}/", cookie=f"{KEY_COOKIE}={self.panel.key}; Max-Age=31536000")
-        if not secrets.compare_digest(cookies.get(KEY_COOKIE, ""), self.panel.key):
+        cookie = ""
+        if given and secrets.compare_digest(given, self.preview.key):
+            cookie = f"{KEY_COOKIE}={self.preview.key}; Max-Age=31536000"
+        elif not secrets.compare_digest(cookies.get(KEY_COOKIE, ""), self.preview.key):
             return self._send(403, "text/html; charset=utf-8", _message(
-                "Open it with grove's link",
-                "This is grove's panel. Open it with the link grove gives you: <b>Browser ↗</b>, top right in grove."))
+                "Open it from grove",
+                "This is where grove shows your dev servers and what agents show you. Open it from grove's app."))
         if not mine:
             port = cookies.get(PORT_COOKIE, "")
             if not port.isdigit():
-                return self._redirect(f"{PREFIX}/")
+                return self._send(404, "text/html; charset=utf-8", _message(
+                    "No preview picked", "Pick a dev server in grove's Preview tab."))
             return self._proxy(int(port))
         sub = u.path[len(PREFIX):].lstrip("/")
-        if sub in ("", "index.html"):
-            return self._send(200, "text/html; charset=utf-8", _page())
-        if sub == "state":
-            body = json.dumps(self.panel.state((query.get("wt") or [""])[0])).encode()
-            return self._send(200, "application/json", body)
-        if sub == "events":
-            return self._events()
         if sub == "go":
-            return self._go(query)
+            return self._go(query, cookie)
         if sub.startswith("file/"):
-            key, _, rel = sub[5:].partition("/")
-            p = self.panel.file_for(key, unquote(rel))
-            return self._file(p, view="view" in query)
+            repo, _, rest = sub[5:].partition("/")
+            wt, _, rel = rest.partition("/")
+            p = self.preview.file_for(unquote(repo), unquote(wt), unquote(rel))
+            return self._file(p, view="view" in query, cookie=cookie)
         if sub.startswith("copy/"):
-            return self._file(self.panel.copy_for(unquote(sub[5:])), view="view" in query)
+            repo, _, rel = sub[5:].partition("/")
+            return self._file(self.preview.copy_for(unquote(repo), unquote(rel)), view="view" in query, cookie=cookie)
         self._send(404, "text/plain", b"not found")
 
     # -------------------------------------------------- answers
 
-    def _send(self, code: int, ctype: str, body: bytes, headers: dict | None = None, cache: str = "no-store") -> None:
+    def _send(self, code: int, ctype: str, body: bytes, headers: dict | None = None, cache: str = "no-store",
+              cookie: str = "") -> None:
         self.send_response(code)
+        if cookie:
+            self.send_header("Set-Cookie", f"{cookie}; Path=/; HttpOnly; SameSite=Lax{self._secure()}")
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", cache)
@@ -637,38 +438,37 @@ class _Handler(BaseHTTPRequestHandler):
     def _secure(self) -> str:
         return "; Secure" if self.headers.get("X-Forwarded-Proto", "") == "https" else ""
 
-    def _redirect(self, where: str, cookie: str = "") -> None:
-        self.send_response(302)
-        self.send_header("Location", where)
-        self.send_header("Content-Length", "0")
-        self.send_header("Cache-Control", "no-store")
-        if cookie:
-            self.send_header("Set-Cookie", f"{cookie}; Path=/; HttpOnly; SameSite=Lax{self._secure()}")
-        self.end_headers()
-
-    def _go(self, query: dict) -> None:
+    def _go(self, query: dict, cookie: str) -> None:
         """Point the preview at a port (the cookie), then go to the page."""
         port = (query.get("port") or [""])[0]
         page = (query.get("path") or ["/"])[0] or "/"
-        if not port.isdigit() or not 0 < int(port) < 65536 or int(port) == self.panel.port:
+        if not port.isdigit() or not 0 < int(port) < 65536 or int(port) in self.preview.own_ports():
             return self._send(400, "text/plain", b"no such port")
         if not page.startswith("/") or page.startswith("//") or page.startswith(PREFIX):
             page = "/"
-        self._redirect(page, cookie=f"{PORT_COOKIE}={int(port)}")
+        self.send_response(302)
+        self.send_header("Location", page)
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        for c in (cookie, f"{PORT_COOKIE}={int(port)}"):
+            if c:
+                self.send_header("Set-Cookie", f"{c}; Path=/; HttpOnly; SameSite=Lax{self._secure()}")
+        self.end_headers()
 
-    def _file(self, p: Path | None, view: bool = False) -> None:
+    def _file(self, p: Path | None, view: bool = False, cookie: str = "") -> None:
         if p is None:
-            return self._send(404, "text/html; charset=utf-8", _message("Not here", "That file isn't there any more."))
+            return self._send(404, "text/html; charset=utf-8", _message("Not here", "That file isn't there any more."),
+                              cookie=cookie)
         kind = kind_of(p.name)
         if view and kind in ("markdown", "text"):
-            return self._send(200, "text/html; charset=utf-8", _render(p, kind))
+            return self._send(200, "text/html; charset=utf-8", _render(p, kind), cookie=cookie)
         ctype = mimetypes.guess_type(p.name)[0] or ("text/plain; charset=utf-8" if kind == "text" else "application/octet-stream")
         if ctype.startswith("text/") and "charset" not in ctype:
             ctype += "; charset=utf-8"
         try:
             stat = p.stat()
             stamp = formatdate(stat.st_mtime, usegmt=True)
-            if self.headers.get("If-Modified-Since") == stamp:
+            if self.headers.get("If-Modified-Since") == stamp and not cookie:
                 self.send_response(304)
                 self.send_header("Cache-Control", "no-cache")
                 self.end_headers()
@@ -676,38 +476,7 @@ class _Handler(BaseHTTPRequestHandler):
             body = p.read_bytes()
         except OSError:
             return self._send(404, "text/plain", b"can't read it")
-        self._send(200, ctype, body, {"Last-Modified": stamp}, cache="no-cache")
-
-    def _events(self) -> None:
-        """Server-sent events: the state's version, whenever it changes (and a ping now and then)."""
-        panel = self.panel
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Accel-Buffering", "no")
-        self.end_headers()
-        with panel.cond:
-            panel.clients += 1
-        last = -1
-        try:
-            while True:
-                with panel.cond:
-                    panel.cond.wait_for(lambda: panel.version != last or panel.closing, timeout=15)
-                    version, closing = panel.version, panel.closing
-                if closing:
-                    break
-                if version != last:
-                    self.wfile.write(f"data: {version}\n\n".encode())
-                    last = version
-                else:
-                    self.wfile.write(b": ping\n\n")
-                self.wfile.flush()
-        except OSError:
-            pass
-        finally:
-            with panel.cond:
-                panel.clients -= 1
-        self.close_connection = True
+        self._send(200, ctype, body, {"Last-Modified": stamp}, cache="no-cache", cookie=cookie)
 
     # -------------------------------------------------- the dev server, passed through
 
@@ -718,7 +487,7 @@ class _Handler(BaseHTTPRequestHandler):
         except OSError:
             return self._send(502, "text/html; charset=utf-8", _message(
                 f"Nothing on port {port}", f"Nothing answers on port {port} here: the dev server stopped, "
-                f"or it hasn't started yet. <a href='{PREFIX}/' target='_top'>Back to grove's panel</a>"))
+                "or it hasn't started yet."))
         up.settimeout(None)
         try:
             self._pass(up, port)
@@ -742,7 +511,7 @@ class _Handler(BaseHTTPRequestHandler):
             if lk in ("x-forwarded-host", "x-forwarded-proto", "x-forwarded-port"):
                 continue  # the app is at localhost, as far as it knows (frameworks check Origin against it)
             if lk == "cookie":
-                v = "; ".join(f"{a}={b}" for a, b in _cookies(v).items() if a not in (KEY_COOKIE, PORT_COOKIE))
+                v = "; ".join(f"{a}={b}" for a, b in _cookies(v).items() if a not in (KEY_COOKIE, APP_COOKIE, PORT_COOKIE))
                 if not v:
                     continue
             if lk in ("origin", "referer"):
@@ -773,7 +542,7 @@ class _Handler(BaseHTTPRequestHandler):
             k, _, v = line.decode("latin-1").rstrip("\r\n").partition(":")
             v, lk = v.strip(), k.lower()
             if lk == "x-frame-options":
-                continue  # it's shown in the panel's frame
+                continue  # it's shown in grove's frame
             if lk == "content-security-policy":
                 v = "; ".join(d for d in (s.strip() for s in v.split(";")) if d and not d.lower().startswith("frame-ancestors"))
                 if not v:
@@ -819,7 +588,7 @@ b{{color:#5BD69A}}</style><div><h1>{html.escape(title)}</h1><p>{text}</p></div>"
 
 
 def _render(p: Path, kind: str) -> bytes:
-    """Markdown as a page, code highlighted, in the panel's colours."""
+    """Markdown as a page, code highlighted, in grove's colours."""
     try:
         text = p.read_text(encoding="utf-8", errors="replace")
     except OSError:

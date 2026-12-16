@@ -1,14 +1,16 @@
 """grove on an Alf computer: a Linux machine of your own on Alf, kept until you delete it.
 
-`grove _computer NAME` (what the dialog runs, in the terminal panel) makes the computer if asked,
+`grove _computer NAME` (what the dialog runs, in a terminal in grove) makes the computer if asked,
 copies SETUP over and runs it there over `alf ssh`. SETUP installs what's missing (tmux, grove,
-and for a GitHub repo the GitHub CLI, signed in), clones this repo, and starts grove in a tmux
-session called grove: close the panel, shut the laptop, and it keeps going. Running it again (Open)
-skips what's done and attaches to that session.
+and for a GitHub repo the GitHub CLI, signed in), clones this repo, starts grove's server in a tmux
+session called grove (so it keeps going: close the tab, shut the laptop), adds the repository to it,
+and prints grove's link (Alf shares grove's ports: an https address only your organization opens).
+Running it again skips what's done.
 
 A computer from the "Deploy on Alf" button (computer/alf.toml) gets tmux, gh and grove when it's
 made, and a line in ~/.bashrc that runs `grove _computer-start` at each login: the first time it
-asks which repository (unless the deploy form had one) and runs SETUP; later, SETUP just attaches.
+asks which repository (unless the deploy form had one) and runs SETUP; later, SETUP finds grove up
+and just prints its link. Either way the login ends in a shell.
 """
 
 from __future__ import annotations
@@ -76,13 +78,23 @@ if [ -z "$(git config --global user.email)" ] && command -v gh >/dev/null && gh 
   git config --global user.email "$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')"
 fi
 
-# What grove copies in tmux goes on to your own computer's clipboard (OSC 52), not only tmux's.
-grep -qs "set-clipboard" ~/.tmux.conf || echo "set -g set-clipboard on" >> ~/.tmux.conf
-tmux set-option -g set-clipboard on 2>/dev/null || true
-
 cd "$dir" || exit 1
-say "Starting grove in tmux, so it keeps running after you disconnect"
-exec tmux new-session -A -s SESSION_NAME "GROVE_ON_ALF=1 grove"
+export GROVE_ON_ALF=1
+if grove url >/dev/null 2>&1; then
+  grove "$PWD" --no-open >/dev/null  # this repository, in grove's list
+else
+  say "Starting grove, in tmux so it keeps running after you disconnect"
+  tmux kill-session -t SESSION_NAME 2>/dev/null  # an older grove (the one that ran in the terminal)
+  tmux new-session -d -s SESSION_NAME -c "$PWD" "GROVE_ON_ALF=1 grove . --no-open; exec bash -l"
+fi
+say "grove's link (Alf shares it for your organization: a few seconds)"
+if link=$(grove url --wait); then
+  printf '\n  Open grove in your browser:\n\n    \033[1;4m%s\033[0m\n\n' "$link"
+  echo "  It runs in tmux here (tmux attach -t SESSION_NAME shows it; grove stop stops it)."
+else
+  echo "  grove didn't start: tmux attach -t SESSION_NAME shows why."
+fi
+if [ -n "${GROVE_SHELL:-}" ]; then exec bash -l; fi
 """
 
 
@@ -122,7 +134,7 @@ def repo_name(url: str) -> str:
 def start(argv: list[str]) -> int:
     """`grove _computer-start`: what each login runs on a computer from grove's deploy button. The
     first time, which repository (GROVE_REPO from the deploy form, or asked), then SETUP: GitHub,
-    the clone, grove in tmux. Later logins go straight back to that tmux session."""
+    the clone, grove in tmux, its link. Later logins just print the link. Then a shell."""
     home = Path.home()
     saved = home / SAVED
     folder = None
@@ -143,6 +155,7 @@ def start(argv: list[str]) -> int:
                 return 1
         folder = home / repo_name(url)
         saved.write_text(str(folder), encoding="utf-8")
+    os.environ["GROVE_SHELL"] = "1"  # after the link: this login's shell
     os.execvp("bash", ["bash", "-c", setup_script(), "grove-setup", url, str(folder)])
     return 0  # not reached: bash took over
 
@@ -169,7 +182,7 @@ def run(name: str, size: str, create: bool, repo_root: Path) -> int:
     """Make the computer if asked, then grove on it, in this terminal."""
     exe = alf.cli()
     if not exe:
-        print("alf isn't installed here: grove's ▟▙ alf button installs it.")
+        print("alf isn't installed here: grove's Deploy button installs it.")
         return 1
     if create:
         print(f"Making the Alf computer {name} ({size}), kept until you delete it…", flush=True)
@@ -184,7 +197,7 @@ def run(name: str, size: str, create: bool, repo_root: Path) -> int:
             return r.returncode
     url = clone_url(repo_root)
     remote = "bash grove-setup.sh " + shlex.join([url, repo_root.name])
-    print(f"Opening grove on {name}…", flush=True)
+    print(f"Setting up grove on {name}…", flush=True)
     return subprocess.run([exe, "ssh", name, "-t", remote]).returncode
 
 

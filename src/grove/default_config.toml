@@ -1,40 +1,38 @@
-# grove settings. This file is yours to edit. grove only ever changes the
-# default_agent line (when you pick an agent in the app).
+# grove settings. This file is yours to edit, here or in grove's Settings (which also change
+# single lines of it for you: the default agent, the switches).
 # Default tasks (what runs on create / before / after each task / at the end)
-# live in tasks.toml next to this file and are edited from the TUI (press d).
+# live in tasks.toml next to this file and are edited in grove's Settings.
 
-# Your coding agent for new worktrees: one of the [agents.*] tables below.
-# Empty = grove asks you the first time it opens. Change it in the app (s).
+# Your coding agent for new features: one of the [agents.*] tables below.
+# Empty = grove asks you the first time it opens. Change it in Settings.
 default_agent = ""
 
-# Where new worktrees go, relative to the main checkout.
-# {repo} = repository folder name, {name} = worktree name.
+# Where a new feature's worktree goes, relative to the main checkout.
+# {repo} = repository folder name, {name} = the feature's name, as a folder name.
 worktree_dir = "../{repo}.worktrees/{name}"
 
 # Prefix for branches grove creates, e.g. "grove/" -> grove/fix-login
 branch_prefix = ""
 
-# Start the queue automatically when you add a task to an idle worktree.
+# Start the queue automatically when you add a task to an idle feature.
 autostart = true
 
 # End tasks (the "when the queue is done" ones: commit, push, CI...) wait until you press
-# "Done adding" in the worktree, so they don't run while you're still adding tasks.
+# "Done adding" in the feature, so they don't run while you're still adding tasks.
 # false = they run as soon as the queue runs out.
 wait_for_done = true
 
-# How much a new worktree's agent may do on its own (each worktree can change it):
-#   "ask"  - "Ask first": Claude Code edits files in the worktree; anything else it asks you
-#            about in grove. Codex keeps to the worktree (what it can't do there fails).
+# How much a new feature's agent may do on its own (each feature can change it):
+#   "ask"  - "Ask first": Claude Code edits files in the feature's folder; anything else it asks
+#            you about in grove. Codex keeps to that folder (what it can't do there fails).
 #   "auto" - "Auto": the agent's own judgement decides what's safe (Claude Code's auto mode,
 #            Codex's auto review). Claude Code still asks you in grove when it isn't sure.
 #   "all"  - "Allow all": no limits, no questions. Only where that's safe.
 default_access = "auto"
 
-# Desktop notification when a queue finishes, stops on a failure, or an agent needs you.
+# A notification when a queue finishes, stops on a failure, or an agent needs you (in your browser,
+# once you allow it there; and on this computer's desktop).
 notify = true
-
-# Show the grove logo for a moment when it starts (any key skips it).
-splash = true
 
 # Look for a newer grove on GitHub (at most every 6 hours) and show an Update button when
 # there is one. It asks GitHub's API for the latest commits; nothing else is sent.
@@ -48,25 +46,14 @@ check_tools = true
 # The card in the bottom right about running grove on an Alf computer. Its ✕ turns this off.
 alf_ad = true
 
-# grove in your browser (Browser ↗): a page that follows the worktree you open, with its dev server
-# and what your agent shows you. It's served on panel_port (or the next free one), for you only: on an
-# Alf computer it's shared for your organization, signed in; elsewhere it's on localhost.
-panel = true
-panel_port = 7300
+# The port grove's app is on (or the next free one); previews of your dev servers, and what agents
+# show you, are on the one after it. Only on this computer (localhost): on an Alf computer grove shares
+# both for your organization, signed in; over SSH, forward them. The link grove prints has a key in
+# it that keeps everyone else out.
+port = 7300
 
-# Over SSH, the first copy asks whether it reached your clipboard (it's up to your terminal), and
-# stays until you answer. Answering turns this on; false asks again.
-copy_checked = false
-
-# How chats, "Open agent", "Shell" and terminal editors open:
-#   "auto"     - in a terminal inside grove (ctrl+] or a click outside leaves it). They keep
-#                running while you look at something else.
-#   "suspend"  - take over this terminal; grove comes back when you exit
-#   "tmux"     - always a new tmux window
-#   "terminal" - a new macOS Terminal / iTerm window
-open_mode = "auto"
-
-# Editor for the Editor button. Empty = first of cursor / code / zed, then $EDITOR.
+# Editor for the Editor button (when grove runs on the computer in front of you).
+# Empty = first of cursor / code / zed, then $EDITOR.
 editor = ""
 
 # Prompt sent to the agent when a task with on_fail = "fix" fails.

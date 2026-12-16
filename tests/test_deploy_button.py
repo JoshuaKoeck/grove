@@ -99,18 +99,18 @@ def test_it_asks_when_the_form_had_none_and_later_logins_go_back(tmp_path, monke
     (tmp_path / "shop" / ".git").mkdir(parents=True)  # cloned
     monkeypatch.setattr("builtins.input", lambda prompt: pytest.fail("asked again"))
     computer.start([])
-    assert ran[-1][-2:] == ["", str(tmp_path / "shop")]  # SETUP skips what's done, and attaches
+    assert ran[-1][-2:] == ["", str(tmp_path / "shop")]  # SETUP skips what's done, and prints the link
 
 
 def run_in_pty(argv: list[str], home: Path, before: str = "") -> str:
     env = {k: v for k, v in os.environ.items() if k != "GROVE_START"}
     env["HOME"] = str(home)
-    done = []
-    s = term.Session(argv, str(home), 10, 100, on_exit=done.append, env=env)
+    done, out = [], []
+    term.Session(argv, str(home), 10, 100, on_output=out.append, on_exit=done.append, env=env)
     deadline = time.time() + 10
     while not done and time.time() < deadline:
         time.sleep(0.05)
-    return s.text()
+    return term.plain_text(b"".join(out))
 
 
 @pytest.mark.skipif(not term.supported() or compat.IS_WINDOWS, reason="needs bash and a POSIX pseudo-terminal")
@@ -152,14 +152,14 @@ def test_a_login_opens_grove_once(tmp_path):
     def login(before: str = "") -> str:
         env = {k: v for k, v in os.environ.items() if k != "GROVE_START"}
         env["HOME"] = str(home)
-        done = []
+        done, out = [], []
         # set inside: the session leaves TMUX out of what it passes on
-        s = term.Session(["bash", "-c", before + '. "$HOME/.bashrc"; echo shell-ready'], str(home), 10, 80,
-                         on_exit=done.append, env=env)
+        term.Session(["bash", "-c", before + '. "$HOME/.bashrc"; echo shell-ready'], str(home), 10, 80,
+                     on_output=out.append, on_exit=done.append, env=env)
         deadline = time.time() + 10
         while not done and time.time() < deadline:
             time.sleep(0.05)
-        return s.text()
+        return term.plain_text(b"".join(out))
 
     out = login()
     assert "grove _computer-start start=0" in out and "shell-ready" in out  # leaving grove gives the shell

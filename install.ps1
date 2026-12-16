@@ -21,4 +21,4 @@ if ($LASTEXITCODE -ne 0) { throw "uv tool install failed" }
 uv tool update-shell | Out-Null
 
 Write-Host ""
-Write-Host "grove is installed. Open a new terminal, cd into a git repo and run: grove"
+Write-Host "grove is installed. Open a new terminal, cd into a git repo and run: grove (it opens in your browser)"

@@ -1,13 +1,13 @@
 # grove on an Alf computer: what the "Deploy on Alf" button in grove's README makes.
 # A Linux computer of your own that stays on. The first `alf ssh` into it asks which repository,
-# signs it in to GitHub, clones the repository and starts grove in tmux; later logins open grove again.
+# signs it in to GitHub, clones it, starts grove in tmux and prints its link; later logins print the link.
 # Alf reads this file from the button: https://runalf.com/docs/one-click#deploy-buttons
 
 # No project here: it goes into the project you pick on the button's page.
 
 [template]
 name = "grove"
-description = "grove on a Linux computer of your own that stays on: your coding agents work through their queues with your laptop shut, and you check in from anywhere."
+description = "grove on a Linux computer of your own that stays on: your coding agents work through their queues with your laptop shut, and you open grove in your browser from anywhere."
 after = """
 ## Open grove
 
@@ -15,12 +15,10 @@ after = """
 alf ssh grove
 ```
 
-The first time, grove asks which repository to work on (unless you gave one here), signs the computer in to GitHub so it can clone and push, and starts in tmux. It offers to install your coding agent.
+The first time, grove asks which repository to work on (unless you gave one here), signs the computer in to GitHub so it can clone and push, starts in tmux and prints its link. Then you're in the computer's shell.
 
-1. Leave it running with `ctrl+b`, then `d`. That gives you the computer's shell.
-2. `alf ssh grove` again, from any computer, brings grove back.
-
-> Copying over SSH goes through your terminal: grove says what yours needs, and **F7** lets your terminal select instead.
+1. Open the link in your browser, from any computer: only the people of your Alf organization get in. grove offers to install your coding agent.
+2. Close the tab, shut the laptop: grove and its queues keep going. `alf ssh grove` prints the link again.
 """
 
 [template.inputs.REPO]
@@ -43,7 +41,7 @@ done
 grep -qs bashrc "$login" || echo '[ -n "$BASH_VERSION" ] && [ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"' >> "$login"
 cat >> ~/.bashrc <<'GROVE'
 
-# grove: each login opens grove, in tmux so it keeps running. ctrl+b d leaves it (and gives you this shell).
+# grove: each login makes sure grove runs (in tmux, so it keeps running) and prints its link; then this shell.
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="$HOME/.local/bin:$PATH" ;; esac
 if [ -z "${TMUX:-}" ] && [ "${GROVE_START:-1}" != 0 ] && [ -t 0 ]; then
   if [ -x "$HOME/.local/bin/grove" ]; then

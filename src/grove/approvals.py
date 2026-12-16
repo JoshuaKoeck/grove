@@ -7,7 +7,7 @@ grove shows it, and waits for the answer grove writes back.
 
 The same server, in chats too, lets Claude Code read grove's settings and default tasks and suggest
 changes (`settings`, `suggest_settings`): those wait in grove until you apply them (recommend.py).
-And `show` puts a page or a file in front of you, in grove's panel in your browser (panel.py).
+And `show` puts a page or a file in front of you, in grove's Preview or Files tab (web/preview.py).
 """
 
 from __future__ import annotations
@@ -294,12 +294,12 @@ def call_settings_tool(name: str, args: dict, repo_root: str, wt_path: str) -> s
 SHOW_TOOL = {
     "name": "show",
     "description": (
-        "Show the person something in grove's panel, a page in their browser beside grove (the app running "
-        "you) that follows this worktree: a page of an app you're running (a localhost address like "
-        "http://localhost:5173/login, or just the port), or a file (an image, a screenshot, an HTML page, a PDF, "
-        "Markdown, code; a path in this worktree, or anywhere on this machine). The panel goes to it by itself. "
-        "Use it when you've started a dev server, changed how something looks, made an image or taken a screenshot: "
-        "the person can't see your screen otherwise. It answers with the panel's address, for the person."
+        "Show the person something in grove, the web app running you, which they have open in their browser: "
+        "a page of an app you're running (a localhost address like http://localhost:5173/login, or just the "
+        "port) opens in this feature's Preview tab; a file (an image, a screenshot, an HTML page, a PDF, "
+        "Markdown, code; a path in this worktree, or anywhere on this machine) in its Files tab. grove goes to "
+        "it by itself. Use it when you've started a dev server, changed how something looks, made an image or "
+        "taken a screenshot: the person can't see your screen otherwise."
     ),
     "inputSchema": {
         "type": "object",
@@ -313,25 +313,21 @@ SHOW_TOOL = {
 
 
 def call_show(args: dict, repo_root: str, wt_path: str) -> str:
-    from . import git, panel
+    from . import git
     from .config import load_settings
+    from .web import preview, server
 
     repo = git.find_repo(repo_root)
     what, caption = str(args.get("what") or ""), str(args.get("caption") or "")
     by = next((a.label for a in load_settings().agents.values() if a.grove_prompts), "")
-    item = panel.add_shown(repo.state_root, Path(wt_path), what, caption, by)
+    item = preview.add_shown(repo.state_root, Path(wt_path), what, caption, by)
+    where = "Preview" if item["kind"] == "page" else "Files"
     lines = []
-    found = panel.listening() if item["kind"] == "page" else {}
+    found = preview.listening() if item["kind"] == "page" else {}
     if found and item["port"] not in found:
-        lines.append(f"Nothing listens on port {item['port']} yet: start the server, and the panel shows it then.")
-    url = panel.link(repo.state_root)
-    info = panel.read_info(repo.state_root)
-    if url and (info.get("shared") or not panel.on_alf()):
-        lines.insert(0, f"Shown in grove's panel. The person opens it in their browser (it goes there by itself "
-                        f"if it's open): {url}")
-    else:
-        lines.insert(0, "Shown in grove's panel. The person opens it with Browser ↗, top right in grove; "
-                        "it shows there by itself once it's open.")
+        lines.append(f"Nothing listens on port {item['port']} yet: start the server, and grove shows it then.")
+    url = server.running().get("url", "")
+    lines.insert(0, f"Shown in grove: this feature's {where} tab" + (f" ({url})." if url else "."))
     return "\n".join(lines)
 
 

@@ -1,7 +1,11 @@
-"""grove: git worktrees + queues of coding-agent tasks.
+"""grove: features (git worktrees, on branches of their own) + queues of coding-agent tasks, in your browser.
 
 Usage:
-  grove [PATH]                      open the app for the repo at PATH (default: here)
+  grove [PATH] [--port N] [--no-open]
+                                    start grove (or find it running) and add the repository at PATH
+                                    (default: here, when it's one); prints the link to open
+  grove url [--wait]                print grove's link (--wait: until it's up, and shared on Alf)
+  grove stop                        stop the grove running on this computer
   grove add [-w WORKTREE] [--shell] TEXT
                                     queue a task (default: the worktree you're in)
   grove done [-w WORKTREE]          that's all the tasks: run the end tasks once the queue is empty
@@ -151,21 +155,84 @@ def main(argv: list[str] | None = None) -> int:
         from . import update
 
         return update.main(argv[1:])
+    if cmd == "url":
+        return cmd_url(argv[1:])
+    if cmd == "stop":
+        return cmd_stop()
+    return cmd_start(argv)
 
-    from .config import ConfigError, ensure_user_files, load_settings
 
-    repo = _repo(cmd or ".")
+def cmd_start(argv: list[str]) -> int:
+    """grove [PATH]: the repository added, and the server started (or the running one's link)."""
+    from . import git
+    from .config import ensure_user_files
+    from .web import api, server
+
+    ap = argparse.ArgumentParser(prog="grove", description="grove, in your browser")
+    ap.add_argument("path", nargs="?", default="")
+    ap.add_argument("--port", type=int, default=0, help="the app's port (default 7300; previews use the next)")
+    ap.add_argument("--host", default="127.0.0.1", help=argparse.SUPPRESS)
+    ap.add_argument("--no-open", action="store_true", help="don't open a browser")
+    a = ap.parse_args(argv)
     ensure_user_files()
     try:
-        load_settings()
-    except ConfigError as e:
-        sys.exit(f"grove: config error: {e}")
-    from .tui.app import GroveApp
+        repo = git.find_repo(a.path or ".")
+        api.register(repo.root)
+        added = repo.name
+    except git.GitError as e:
+        if a.path:
+            sys.exit(f"grove: {e}")
+        added = ""
+    up = server.running()
+    if up:
+        url = up.get("url", "")
+        print(f"grove is running{f' (with {added})' if added else ''}: {url}")
+        from . import compat
 
-    if GroveApp(repo).run() == "restart":
-        from . import update
+        if not a.no_open and not up.get("shared") and compat.can_open_browser():
+            compat.open_url(url)
+        return 0
+    return server.run(a.port, a.host, open_browser=not a.no_open)
 
-        update.restart()  # the updated grove takes this process's place
+
+def cmd_url(argv: list[str]) -> int:
+    import time
+
+    from .web import preview, server
+
+    wait = "--wait" in argv
+    deadline = time.time() + (90 if wait else 0)
+    while True:
+        up = server.running()
+        if up and (up.get("shared") or not preview.on_alf() or not wait):
+            print(up.get("url", ""))
+            return 0
+        if time.time() >= deadline:
+            break
+        time.sleep(1)
+    if up:
+        print(up.get("url", ""))
+        return 0
+    print("grove isn't running on this computer: start it with grove", file=sys.stderr)
+    return 1
+
+
+def cmd_stop() -> int:
+    import os
+    import signal
+
+    from .web import server
+
+    up = server.running()
+    if not up:
+        print("grove isn't running on this computer.")
+        return 0
+    try:
+        os.kill(int(up["pid"]), signal.SIGINT if os.name != "nt" else signal.SIGTERM)
+    except OSError as e:
+        print(f"grove: couldn't stop it: {e}")
+        return 1
+    print("grove stopped.")
     return 0
 
 

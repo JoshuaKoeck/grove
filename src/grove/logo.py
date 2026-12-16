@@ -1,6 +1,6 @@
 """The grove mark: three pixel-art trees on a 20 x 20 grid.
 
-The splash screen, the logo files (scripts/make_logo.py) and the website all draw it from here.
+The logo files (scripts/make_logo.py), grove's page and the website all draw it from here.
 One flat colour; where trees overlap, the one in front cuts a one-pixel gap into the one behind.
 """
 

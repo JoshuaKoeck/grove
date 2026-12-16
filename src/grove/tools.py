@@ -1,7 +1,7 @@
 """The command-line tools grove runs: whether they're here, and installing and signing in the missing ones.
 
 Every install uses the tool's own official way (its install script, npm, Homebrew or winget), run in
-grove's terminal panel so you see it and answer what it asks (a sudo password, say). Nothing here
+a terminal in grove so you see it and answer what it asks (a sudo password, say). Nothing here
 runs on its own: the Tools dialog offers it, and you click.
 """
 

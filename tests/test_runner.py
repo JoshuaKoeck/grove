@@ -1,5 +1,4 @@
 import time
-from pathlib import Path
 
 from grove import actions, config, git, runner
 from grove.formatters import ClaudeStream

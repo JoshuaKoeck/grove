@@ -1,11 +1,7 @@
 import io
 import json
-import sys
-import time
 
-from grove import _build, git, update
-from grove.tui.app import GroveApp
-from grove.tui.screens import UpdateScreen
+from grove import _build, update
 
 OLD = "a" * 40
 
@@ -83,48 +79,3 @@ def test_install_command_is_the_installers(monkeypatch):
     assert update.install_argv() is None
 
 
-async def wait_for(pilot, cond, timeout=10.0):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        await pilot.pause(0.1)
-        if cond():
-            return True
-    return False
-
-
-async def click(pilot, selector):
-    def ready():
-        try:
-            return pilot.app.screen.query_one(selector).region.area > 0
-        except Exception:
-            return False
-
-    assert await wait_for(pilot, ready), f"{selector} never appeared"
-    await pilot.pause()
-    await pilot.click(selector)
-
-
-async def test_update_button(env, monkeypatch):
-    news = [update.Change("c" * 40, "Add an update button", "2026-12-16T11:00:00Z")]
-    monkeypatch.setattr(update, "check", lambda force=False: news)
-    monkeypatch.setattr(update, "AFTER_EXIT", False)
-    monkeypatch.setattr(update, "install_argv", lambda: [sys.executable, "-c", "print('Installed 1 executable: grove')"])
-    app = GroveApp(git.find_repo(env.root))
-    async with app.run_test(size=(140, 40)) as pilot:
-        assert await wait_for(pilot, lambda: app.query_one("#btn-update").display)
-        await click(pilot, "#btn-update")
-        assert await wait_for(pilot, lambda: isinstance(app.screen, UpdateScreen))
-        assert "Add an update button" in str(app.screen.query_one("#update-news").render())
-
-        await click(pilot, "#update-go")
-        assert await wait_for(pilot, lambda: app.screen.query_one("#update-restart").display)
-        await click(pilot, "#update-restart")
-        assert await wait_for(pilot, lambda: app.return_value == "restart")
-
-
-async def test_no_button_when_up_to_date(env, monkeypatch):
-    monkeypatch.setattr(update, "check", lambda force=False: [])
-    app = GroveApp(git.find_repo(env.root))
-    async with app.run_test(size=(140, 40)) as pilot:
-        await pilot.pause(0.5)
-        assert not app.query_one("#btn-update").display

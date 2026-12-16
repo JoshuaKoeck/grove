@@ -89,6 +89,7 @@ def new_task(
 @dataclass
 class WtState:
     path: str = ""
+    title: str = ""  # the feature's name as you typed it (the folder and branch are made from it)
     agent: str = ""
     base: str = ""
     created: float = 0.0

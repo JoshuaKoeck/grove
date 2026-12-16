@@ -37,4 +37,4 @@ uv tool install --force --refresh-package grove --python ">=3.11" "$SOURCE"
 uv tool update-shell >/dev/null 2>&1 || true
 
 echo
-echo "✓ grove is installed. Open a new terminal, cd into a git repo and run: grove"
+echo "✓ grove is installed. Open a new terminal, cd into a git repo and run: grove (it opens in your browser)"

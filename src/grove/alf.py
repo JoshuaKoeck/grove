@@ -1,6 +1,6 @@
 """Deploying to Alf (runalf.com) with its CLI: which alf.toml, and the command for each kind of deploy.
 
-The deploy itself runs in grove's terminal panel, so the CLI's own output and questions show as they
+The deploy itself runs in a terminal in grove, so the CLI's own output and questions show as they
 would in a terminal.
 """
 

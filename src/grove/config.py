@@ -1,4 +1,4 @@
-"""Settings (config.toml, hand-edited) and default tasks (tasks.toml, edited from the TUI)."""
+"""Settings (config.toml) and default tasks (tasks.toml), both edited in grove's Settings or by hand."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import tomli_w
 
 WHEN_CHOICES = ("on_create", "before_each", "after_each", "at_end")
 WHEN_LABELS = {
-    "on_create": "When a worktree is created",
+    "on_create": "When a feature is made",
     "before_each": "Before each prompt",
     "after_each": "After each prompt",
     "at_end": "When the queue is done",
@@ -181,18 +181,14 @@ class Settings:
     branch_prefix: str = ""
     autostart: bool = True
     notify: bool = True
-    splash: bool = True
     check_updates: bool = True
-    open_mode: str = "auto"
     editor: str = ""
     fix_prompt: str = ""
     default_access: str = "auto"
     wait_for_done: bool = True
     check_tools: bool = True
     alf_ad: bool = True
-    panel: bool = True  # grove in your browser (panel.py)
-    panel_port: int = 7300
-    copy_checked: bool = False  # the copy check (over SSH) was answered: it isn't shown again
+    port: int = 7300  # grove's app; its previews are on the next port
     agents: dict[str, Agent] = field(default_factory=dict)
 
     def agent(self, key: str | None) -> Agent:
@@ -251,10 +247,11 @@ def ensure_user_files() -> None:
         write_tasks(tasks, BUILTIN_TASKS)
 
 
-def load_settings() -> Settings:
+def load_settings(user_config: bool = True) -> Settings:
+    """Settings: grove's own, with config.toml's on top (unless user_config is False)."""
     data = _builtin_settings()
     user = config_dir() / "config.toml"
-    if user.exists():
+    if user_config and user.exists():
         try:
             u = tomllib.loads(user.read_text(encoding="utf-8"))
         except tomllib.TOMLDecodeError as e:
@@ -293,20 +290,24 @@ def load_settings() -> Settings:
         branch_prefix=data.get("branch_prefix", ""),
         autostart=bool(data.get("autostart", True)),
         notify=bool(data.get("notify", True)),
-        splash=bool(data.get("splash", True)),
         check_updates=bool(data.get("check_updates", True)),
-        open_mode=data.get("open_mode", "auto"),
         editor=data.get("editor", ""),
         fix_prompt=data.get("fix_prompt", "").strip(),
         default_access=data.get("default_access", "auto") if data.get("default_access") in ACCESS else "auto",
         wait_for_done=bool(data.get("wait_for_done", True)),
         check_tools=bool(data.get("check_tools", True)),
         alf_ad=bool(data.get("alf_ad", True)),
-        panel=bool(data.get("panel", True)),
-        panel_port=int(data.get("panel_port", 7300) or 7300),
-        copy_checked=bool(data.get("copy_checked", False)),
+        port=_port(data.get("port", data.get("panel_port", 7300))),
         agents=agents,
     )
+
+
+def _port(value: object) -> int:
+    try:
+        port = int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 7300
+    return port if 1024 <= port < 65535 else 7300
 
 
 class ConfigError(Exception):
@@ -334,7 +335,7 @@ def read_tasks(path: Path, scope: str) -> list[DefaultTask]:
 def write_tasks(path: Path, tasks: list[DefaultTask]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     header = (
-        "# Default tasks grove adds to every worktree's queue. Edit from the TUI (press d)\n"
+        "# Default tasks grove adds to every feature's queue. Edit them in grove's Settings\n"
         "# or by hand. when: on_create | before_each | after_each | at_end\n"
         "# kind: prompt (sent to the agent) | shell (run in the worktree)\n"
         "# on_fail: stop | continue | fix (agent fixes it, then the end tasks run again)\n\n"
