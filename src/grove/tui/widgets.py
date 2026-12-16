@@ -229,6 +229,11 @@ def task_glyph(t: Task, frame: int, runner_alive: bool) -> tuple[str, str]:
     }.get(t.status, ("?", MUTED))
 
 
+def kind_icon(kind: str) -> Text:
+    """✦ a prompt for the agent, $ a command: told apart at a glance."""
+    return Text("$ ", style=VIOLET) if kind == "shell" else Text("✦ ", style=PRIMARY)
+
+
 def task_text(t: Task, frame: int, runner_alive: bool) -> Table:
     glyph, color = task_glyph(t, frame, runner_alive)
     grid = Table.grid(expand=True, padding=(0, 1))
@@ -237,8 +242,7 @@ def task_text(t: Task, frame: int, runner_alive: bool) -> Table:
     grid.add_column(justify="right", no_wrap=True, max_width=24, overflow="ellipsis")
 
     title = Text()
-    if t.kind == "shell":
-        title.append("$ ", style=VIOLET)
+    title.append_text(kind_icon(t.kind))
     if t.status == SKIPPED:
         title.append(t.title, style=f"strike {FAINT}")
     elif t.is_auto and t.status == PENDING:
@@ -311,8 +315,7 @@ def card_body(v: WtView, st: WtState, frame: int, alive: bool, max_next: int = 4
         grid.add_row(label("now"), Text(v.activity, style=f"bold {AMBER}"), Text(""))
     elif running and alive:
         title = Text(SPINNER[frame % len(SPINNER)] + " ", style=f"bold {AMBER}")
-        if running.kind == "shell":
-            title.append("$ ", style=VIOLET)
+        title.append_text(kind_icon(running.kind))
         title.append(running.title, style=f"bold {FG}")
         grid.add_row(label("now"), title, Text(fmt_duration(running.duration), style=AMBER))
         if v.activity and v.activity != running.title:
@@ -338,8 +341,7 @@ def card_body(v: WtView, st: WtState, frame: int, alive: bool, max_next: int = 4
     pending = [t for t in st.tasks if t.status == PENDING]
     for i, t in enumerate(pending[:max_next]):
         title = Text("○ ", style=FAINT)
-        if t.kind == "shell":
-            title.append("$ ", style=VIOLET)
+        title.append_text(kind_icon(t.kind))
         title.append(t.title, style=MUTED if t.is_auto else FG)
         grid.add_row(label("next") if i == 0 else Text(""), title, Text(GROUP_TAG.get(t.group, ""), style=FAINT))
     if len(pending) > max_next:

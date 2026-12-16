@@ -363,6 +363,8 @@ def run(repo_root: Path, wt_path: Path) -> int:
                     break
                 if task.group == "user":
                     st.fixes = {}
+                    if not task.before:  # a retry keeps where it first started
+                        task.before = git.snapshot(wt_path)
                 task.status = RUNNING
                 task.started = time.time()
                 task.finished = None

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from dataclasses import dataclass
@@ -192,3 +193,90 @@ def diff_against(path: Path, base: str, max_lines: int = 4000) -> str:
             lines = lines[:max_lines] + [f"… {len(lines) - max_lines} more lines"]
         parts.append("\n".join(lines))
     return "\n\n".join(parts)
+
+
+# ---------------------------------------------------------------- changes, file by file
+
+
+def snapshot(path: Path) -> str:
+    """The worktree as it is now, as a commit, without changing anything: what a prompt starts from.
+    Uncommitted changes to tracked files are in it (git stash create), so a prompt's changes are its
+    own. HEAD when there are none, "" when there's no commit yet."""
+    made = git("stash", "create", cwd=path, check=False, timeout=30).strip()
+    if made:
+        return made
+    return git("rev-parse", "--verify", "-q", "HEAD", cwd=path, check=False).strip()
+
+
+def has_commit(path: Path, ref: str) -> bool:
+    return bool(ref) and bool(git("rev-parse", "--verify", "-q", f"{ref}^{{commit}}", cwd=path, check=False).strip())
+
+
+@dataclass
+class FileChange:
+    path: str
+    status: str  # A added, M changed, D deleted, R renamed, ? new and not tracked
+    added: int = 0
+    removed: int = 0
+    old_path: str = ""  # renamed from
+    binary: bool = False
+
+
+def _diff_args(start: str, end: str) -> list[str]:
+    return [start, end] if end else [start]
+
+
+def changed_files(path: Path, start: str, end: str = "") -> list[FileChange]:
+    """What changed from `start` to `end` (a commit), or to the worktree as it is when end is "",
+    untracked files included."""
+    q = ["-c", "core.quotePath=false"]
+    names = git(*q, "diff", "--name-status", "-z", "-M", *_diff_args(start, end), cwd=path, check=False).split("\0")
+    out: dict[str, FileChange] = {}
+    i = 0
+    while i < len(names) and names[i]:
+        status = names[i][0]
+        if status in "RC" and i + 2 < len(names):
+            out[names[i + 2]] = FileChange(names[i + 2], "R" if status == "R" else "A", old_path=names[i + 1])
+            i += 3
+        elif i + 1 < len(names):
+            out[names[i + 1]] = FileChange(names[i + 1], status if status in "AMD" else "M")
+            i += 2
+        else:
+            break
+    nums = git(*q, "diff", "--numstat", "-z", "-M", *_diff_args(start, end), cwd=path, check=False).split("\0")
+    i = 0
+    while i < len(nums) and nums[i]:
+        added, removed, name = (nums[i].split("\t", 2) + ["", ""])[:3]
+        if not name and i + 2 < len(nums):  # a rename: the old and new names follow
+            name, i = nums[i + 2], i + 3
+        else:
+            i += 1
+        change = out.get(name)
+        if change:
+            change.binary = added == "-"
+            change.added = int(added) if added.isdigit() else 0
+            change.removed = int(removed) if removed.isdigit() else 0
+    if not end:
+        for name in git(*q, "ls-files", "--others", "--exclude-standard", "-z", cwd=path, check=False).split("\0"):
+            if name and name not in out:
+                try:
+                    lines = (path / name).read_bytes()
+                    binary = b"\0" in lines[:8000]
+                    count = 0 if binary else lines.count(b"\n") + (0 if lines.endswith(b"\n") or not lines else 1)
+                except OSError:
+                    binary, count = False, 0
+                out[name] = FileChange(name, "?", added=count, binary=binary)
+    return sorted(out.values(), key=lambda c: c.path)
+
+
+def file_diff(path: Path, start: str, end: str, change: FileChange, max_lines: int = 6000) -> str:
+    """One file's changes, as a unified diff."""
+    if change.status == "?":
+        text = git("diff", "--no-index", "--", os.devnull, change.path, cwd=path, check=False)
+    else:
+        names = [change.old_path, change.path] if change.old_path else [change.path]
+        text = git("-c", "core.quotePath=false", "diff", "-M", *_diff_args(start, end), "--", *names, cwd=path, check=False)
+    lines = text.splitlines()
+    if len(lines) > max_lines:
+        lines = lines[:max_lines] + [f"… {len(lines) - max_lines} more lines"]
+    return "\n".join(lines)

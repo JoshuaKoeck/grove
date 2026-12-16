@@ -214,7 +214,8 @@ def test_an_agent_in_a_chat_suggests(env):
 
 def test_chats_and_queued_runs_get_the_settings_tools(env):
     args = approvals.chat_args(Path("/r"), Path("/r/wt"))
-    assert args[0] == "--mcp-config" and json.loads(args[1])["mcpServers"]["grove"]["args"][-2:] == ["/r", "/r/wt"]
+    server = json.loads(args[1])["mcpServers"]["grove"]["args"]
+    assert args[0] == "--mcp-config" and server[-2:] == [str(Path("/r")), str(Path("/r/wt"))]
     assert args[2:] == ["--allowedTools", *approvals.SETTINGS_TOOLS]
     run = approvals.claude_args(Path("/r"), Path("/r/wt"), "t1")
     assert run[-3:] == ["--allowedTools", *approvals.SETTINGS_TOOLS]  # suggesting needs no asking
@@ -292,7 +293,7 @@ def test_the_agents_text_is_marked_as_markdown(tmp_path):
     ]}}))
     assert out == ["", MD + "# Done", MD, MD + "- one", MD + "- two", "⏺ Bash  ls"]
     log = tmp_path / "log"
-    log.write_text("\n".join(out) + "\n" + MD + "the end\n")
+    log.write_text("\n".join(out) + "\n" + MD + "the end\n", encoding="utf-8")
     assert last_line(log) == "the end" and MD not in runner.tail(log)
     assert plain(MD + "x") == "x" and plain("x") == "x"
 

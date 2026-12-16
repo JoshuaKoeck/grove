@@ -79,7 +79,15 @@ The first time, grove asks which coding agent you use. After that:
 
 ![A worktree with its queue and live output](site/shots/worktree.svg)
 
-Click a task to see its output. **⟲ Follow running** goes back to live output. The **Changes** tab shows the worktree's diff against the branch it started from.
+Click a task to see its output. **⟲ Follow running** goes back to live output. In the queue, ✦ marks a prompt for the agent and `$` a command.
+
+The **Changes** tab shows what changed, file by file: the changed files as a tree on the left (`+` added, `●` changed, `−` deleted, `→` renamed, with their line counts), and the diff on the right, with line numbers and the language's colours. The tree's top line shows every file's; **⤢** opens it all full screen (`n` and `p` step through the files, `esc` closes it). Its picker says which changes:
+
+- **This branch, since main**: everything the worktree changed since it split off.
+- **Your 3 tasks here**: since before the first of your tasks in this queue. It shows what they changed even once it's committed, pushed or merged, and in the main checkout, which has no branch of its own.
+- **✦ one task**: just what that task changed, up to where the next one started.
+
+It starts on the branch, or on your tasks when the branch shows nothing. Each task you add records where it started when it runs (`git stash create`, which changes nothing, so uncommitted changes from before aren't counted as its own). **Clear** forgets the finished tasks and starts over.
 
 From the shell:
 
@@ -295,7 +303,7 @@ src/grove/
   formatters.py   readable output for Claude's stream-json (its text marked as Markdown)
   recommend.py    ✨ the agent suggests default tasks and settings; you apply them
   ci.py           grove ci-wait
-  tui/            the Textual app: app.py, screens.py, widgets.py, app.tcss
+  tui/            the Textual app: app.py, screens.py, widgets.py, diffview.py (Changes), recommend.py, app.tcss
 tests/            queue logic, background runner, and UI flows (headless)
 computer/alf.toml the computer the Deploy on Alf button makes
 site/             the website (an alf.toml of its own)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import os
 import shlex
 import shutil
@@ -59,6 +60,7 @@ from .computer import AD_HEIGHT, AD_WIDTH, AlfAd, ComputerRun, ComputerScreen
 from .tools import ToolsScreen
 from .screens import NativeSelectScreen
 from .copycheck import CopyCheck
+from .diffview import Changes, DiffScreen, DiffView, load_changes
 from .recommend import RecommendScreen
 from .widgets import PIN, ChatRow, TaskItem, WorktreeItem, WtCard, WtView, markdown_view, pill
 
@@ -90,6 +92,17 @@ class Hint(Static):
 
 
 ALF_SETUP = "alf-setup"  # the terminal session installing alf or signing it in
+
+
+@dataclass
+class DiffRange:
+    """One choice in the Changes tab's picker."""
+
+    key: str
+    label: str
+    start: str
+    end: str
+    title: str
 
 
 class GroveApp(App[None]):
@@ -150,6 +163,10 @@ class GroveApp(App[None]):
         self._tick_again = False
         self._header_sig: object = None
         self._diff_for: Path | None = None
+        self._diff_keys: dict[Path, str] = {}  # the changes you picked to see, per worktree
+        self._diff_key_shown = ""
+        self._diff_options: list[tuple[str, str]] = []
+        self._diff_changes: Changes | None = None
 
     # ------------------------------------------------------------ layout
 
@@ -277,9 +294,14 @@ class GroveApp(App[None]):
                                 yield RichLog(id="log", wrap=True, max_lines=5000, min_width=20)
                             with TabPane("Changes", id="tab-diff"):
                                 with Horizontal(classes="pane-bar"):
-                                    yield Static("", id="diff-title")
+                                    yield Select([("Changes since…", "")], id="diff-since", compact=True,
+                                                 allow_blank=False,
+                                                 tooltip="Which changes: this branch's, since before your tasks here, "
+                                                         "or one task's own")
+                                    yield Button("⤢", id="btn-diff-large", compact=True, classes="chip ghost",
+                                                 tooltip="Full screen")
                                     yield Button("Refresh", id="btn-diff-refresh", compact=True, classes="chip ghost")
-                                yield RichLog(id="diff", wrap=False, max_lines=20000, min_width=20, auto_scroll=False)
+                                yield DiffView(id="diff")
         yield Footer(compact=True)
         yield AlfAd(id="alf-ad")
         yield CopyCheck(id="copy-check")
@@ -1041,6 +1063,8 @@ class GroveApp(App[None]):
         lines = text.split("\n")
         self.log_partial = lines.pop()
         for line in lines:
+            if line.endswith("\r"):  # Windows writes the log's lines with \r\n; a \r left over would
+                line = line[:-1]  # read as "back to the start", and the line would show empty
             if line.startswith(MD):
                 self.log_md.append(line[1:])
                 continue
@@ -1748,41 +1772,75 @@ class GroveApp(App[None]):
     def _diff_refresh(self) -> None:
         self.load_diff()
 
+    @on(Button.Pressed, "#btn-diff-large")
+    def _diff_large(self) -> None:
+        if self._diff_changes is not None:
+            self.push_screen(DiffScreen(self._diff_changes, self.query_one("#diff", DiffView).picked))
+
+    @on(Select.Changed, "#diff-since")
+    def _diff_since(self, event: Select.Changed) -> None:
+        if not event.value or event.value is Select.BLANK or event.value == self._diff_key_shown or self.current is None:
+            return  # grove setting it, not you
+        self._diff_keys[self.current] = str(event.value)
+        self.load_diff()
+
+    def diff_ranges(self, path: Path, st: WtState) -> list[DiffRange]:
+        """The changes there are to see here: this branch's (a worktree), since before your tasks here,
+        and each task's own (from where it started to where the next one did, or to now)."""
+        ranges: list[DiffRange] = []
+        wt = next((w for w in self.wts if w.path == path), None)
+        if wt is not None and not wt.is_main:
+            base = st.base or git.current_branch(self.repo.root)
+            split = git.git("merge-base", base, "HEAD", cwd=path, check=False).strip() if base else ""
+            if split:
+                ranges.append(DiffRange("branch", f"This branch, since {base}", split, "", f"Changes since {base}"))
+        mine = sorted((t for t in st.tasks if t.group == "user" and t.before and t.started), key=lambda t: t.started or 0)
+        if len(mine) > 1:
+            ranges.append(DiffRange("all", f"Your {len(mine)} tasks here", mine[0].before, "",
+                                    f"Changes since before “{mine[0].title}”"))
+        for i in reversed(range(len(mine))):
+            t = mine[i]
+            end = mine[i + 1].before if i + 1 < len(mine) else ""
+            icon = "✦" if t.kind == "prompt" else "$"
+            ranges.append(DiffRange(f"task:{t.id}", f"{icon} {t.title}", t.before, end,
+                                    f"“{t.title}”: what it changed" + ("" if end else " (and since)")))
+        if not ranges:
+            ranges.append(DiffRange("head", "Not committed yet", "HEAD", "", "Changes not committed yet"))
+        return ranges
+
     @work(thread=True, exclusive=True, group="diff")
     def load_diff(self) -> None:
         path = self.current
         if path is None:
             return
-        st = self.store.load(path)
-        wt = next((w for w in self.wts if w.path == path), None)
-        base = st.base or (git.current_branch(self.repo.root) if wt and not wt.is_main else "HEAD")
-        text = git.diff_against(path, base)
-        self.call_from_thread(self._show_diff, path, base, text)
+        ranges = self.diff_ranges(path, self.store.load(path))
+        wanted = self._diff_keys.get(path)
+        picked = next((r for r in ranges if r.key == wanted), None)
+        changes = None
+        if picked is None:  # yours to pick; until then this branch, or (when it shows nothing: in the main
+            for r in ranges:  # checkout, or once it's pushed and merged) since before your tasks here
+                changes = load_changes(path, r.start, r.end, r.title)
+                picked = r
+                if changes.files:
+                    break
+        else:
+            changes = load_changes(path, picked.start, picked.end, picked.title)
+        self.call_from_thread(self._show_diff, path, ranges, picked, changes)
 
-    def _show_diff(self, path: Path, base: str, text: str) -> None:
-        self._diff_for = path
-        log = self.query_one("#diff", RichLog)
-        log.clear()
-        self.query_one("#diff-title", Static).update(Text(f"Changes since {base}", style="bold"))
-        if not text.strip():
-            log.write(Text("No changes yet.", style=MUTED))
+    def _show_diff(self, path: Path, ranges: list[DiffRange], picked: DiffRange, changes: Changes) -> None:
+        if path != self.current:
             return
-        from .theme import ACCENT, SUCCESS
-
-        for line in text.splitlines():
-            style = ""
-            if line.startswith("+++") or line.startswith("---") or line.startswith("diff --git"):
-                style = "bold"
-            elif line.startswith("+"):
-                style = SUCCESS
-            elif line.startswith("-"):
-                style = ERROR
-            elif line.startswith("@@"):
-                style = ACCENT
-            elif line.startswith("index "):
-                style = FAINT
-            log.write(Text(line, style=style))
-        log.scroll_home(animate=False)
+        self._diff_for = path
+        self._diff_changes = changes
+        self._diff_key_shown = picked.key
+        since = self.query_one("#diff-since", Select)
+        options = [(r.label, r.key) for r in ranges]
+        if options != self._diff_options:
+            self._diff_options = options
+            since.set_options(options)
+        since.value = picked.key
+        empty = "No changes yet." if picked.key in ("branch", "head") else "Nothing changed."
+        self.query_one("#diff", DiffView).show(changes, self.query_one("#diff", DiffView).picked, empty=empty)
 
     # ------------------------------------------------------------ top bar & misc buttons
 

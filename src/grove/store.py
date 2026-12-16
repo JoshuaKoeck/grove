@@ -46,6 +46,7 @@ class Task:
     expanded: bool = False  # before/after-each tasks already inserted around it
     note: str = ""
     parent: str = ""  # for before/after-each and fix tasks: the task they belong to
+    before: str = ""  # your task: the worktree when it started (git.snapshot), for the Changes tab
 
     @property
     def is_auto(self) -> bool:
