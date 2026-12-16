@@ -115,3 +115,33 @@ async def test_settings_dot_toggles_default(env):
         await pilot.click(item, offset=(1, 0))
         await pilot.pause(0.3)
         assert config.read_tasks(config.global_tasks_path(), "global")[0].enabled is True
+
+
+async def test_splash_shows_then_gets_out_of_the_way(env):
+    from grove.tui.screens import AgentPickerScreen
+    from grove.tui.splash import SplashScreen, logo_text
+
+    cfg = env.config / "config.toml"
+    text = cfg.read_text().replace("splash = false", "splash = true")
+    cfg.write_text(text.replace('default_agent = "fake"', 'default_agent = ""'))
+    # the mark is drawn in 32 columns and 16 rows of half blocks
+    lines = logo_text(1.0).plain.split("\n")
+    assert len(lines) == 16 and all(len(line) == 32 for line in lines)
+    assert logo_text(0.0).plain.strip() == ""
+
+    repo = git.find_repo(env.root)
+    app = GroveApp(repo)
+    async with app.run_test(size=(140, 40)) as pilot:
+        await pilot.pause(0.1)
+        assert isinstance(app.screen, SplashScreen)
+        await pilot.press("space")  # any key skips it
+        await pilot.pause(0.3)
+        assert isinstance(app.screen, AgentPickerScreen)  # first run carries on as before
+
+    cfg.write_text(text)
+    app = GroveApp(repo)
+    async with app.run_test(size=(140, 40)) as pilot:
+        await pilot.pause(0.1)
+        assert isinstance(app.screen, SplashScreen)
+        await pilot.pause(SplashScreen.GROW + SplashScreen.HOLD + 0.5)
+        assert not isinstance(app.screen, SplashScreen)

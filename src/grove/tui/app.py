@@ -42,8 +42,9 @@ from .screens import (
     SettingsScreen,
     TaskEditScreen,
 )
-from .theme import ERROR, ERROR_BG, FAINT, GROVE_THEME, MUTED, NEUTRAL_BG, PRIMARY, PRIMARY_BG, RUNNING_BG, STAR
+from .theme import BRAND, ERROR, ERROR_BG, FAINT, GROVE_THEME, MUTED, NEUTRAL_BG, PRIMARY, PRIMARY_BG, RUNNING_BG, STAR
 from .theme import RUNNING as AMBER
+from .splash import SplashScreen
 from .widgets import PIN, TaskItem, WorktreeItem, WtCard, WtView, pill
 
 KIND_SHORT = [("Prompt", "prompt"), ("Shell", "shell")]
@@ -124,7 +125,7 @@ class GroveApp(App[None]):
     def compose(self) -> ComposeResult:
         agent_opts = [(a.label, a.key) for a in self.settings.agents.values()]
         with Horizontal(id="topbar"):
-            yield Label("◆ grove", id="brand")
+            yield Label(Text("grove", style=f"bold {BRAND}"), id="brand")
             yield Label(self.repo.name, id="repo-name")
             yield Static("", id="pills")
             yield Button("Settings", id="btn-settings", compact=True, classes="chip ghost")
@@ -223,6 +224,12 @@ class GroveApp(App[None]):
         running = sum(1 for w in self.wts if self.store.runner_alive(w.path))
         if running:
             self.notify(f"{running} queue(s) already running in the background", timeout=4)
+        if self.settings.splash:
+            self.push_screen(SplashScreen(), callback=lambda _: self.after_splash())
+        else:
+            self.after_splash()
+
+    def after_splash(self) -> None:
         if self.settings.needs_agent_choice:
             self.call_after_refresh(self.ask_default_agent, True)
 

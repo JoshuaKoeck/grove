@@ -1,4 +1,11 @@
-# grove 🌳
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="site/assets/wordmark.svg">
+    <img src="site/assets/wordmark-ink.svg" alt="grove" width="220">
+  </picture>
+</p>
+
+# grove
 
 [![CI](https://github.com/JoshuaKoeck/grove/actions/workflows/ci.yml/badge.svg)](https://github.com/JoshuaKoeck/grove/actions/workflows/ci.yml)
 
@@ -12,7 +19,7 @@ A mouse-friendly terminal app for working with coding agents across git worktree
 - **Pick your default agent once**, the first time you open it.
 - Works on macOS, Linux and Windows.
 
-![Overview](docs/overview.svg)
+![Overview](site/shots/overview.svg)
 
 ## Install
 
@@ -56,7 +63,7 @@ The first time, grove asks which coding agent you use. After that:
 | Pin to the top | **📌 Pin** | `P` |
 | Default tasks, default agent | **⚙ Settings** | `s` |
 
-![A worktree with its queue and live output](docs/worktree.svg)
+![A worktree with its queue and live output](site/shots/worktree.svg)
 
 Click a task to see its output. **⟲ Follow running** goes back to live output. The **Changes** tab shows the worktree's diff against the branch it started from.
 
@@ -100,7 +107,7 @@ You get a desktop notification when a queue finishes or stops on a failure.
 | queue done | Watch CI (`grove ci-wait`, asks the agent to fix failures, 3 tries) | on |
 | queue done | Open pull request (`gh pr create --fill`) | off |
 
-![Settings](docs/settings.svg)
+![Settings](site/shots/settings.svg)
 
 Toggle them by clicking their dot in Settings. Edit, add, reorder, or limit them to one repo there too. Shell tasks get `$GROVE_BRANCH`, `$GROVE_BASE`, `$GROVE_REPO`, `$GROVE_WORKTREE`, `$GROVE_NAME` and `$GROVE_TASK`.
 

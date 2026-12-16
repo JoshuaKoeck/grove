@@ -273,16 +273,40 @@ def execute(
             if t2:
                 t2.pgid = proc.pid
             stop_now = s2.stop_requested
-        if stop_now:
-            threading.Thread(target=compat.kill_tree, args=(proc.pid, 4.0), daemon=True).start()
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            if formatter:
-                for out in formatter.feed(line):
-                    log.write(out + "\n")
-            else:
-                log.write(line if line.endswith("\n") else line + "\n")
+
+        def pump(out=proc.stdout) -> None:
+            try:
+                for line in out:
+                    if formatter:
+                        for text in formatter.feed(line):
+                            log.write(text + "\n")
+                    else:
+                        log.write(line if line.endswith("\n") else line + "\n")
+            except (OSError, ValueError):
+                pass  # pipe or log closed under us
+
+        reader = threading.Thread(target=pump, daemon=True)
+        reader.start()
+        # Wait for the task, and kill it ourselves when a stop is requested: on Windows the
+        # UI's taskkill can miss children that a shell started.
+        killed = False
+        while proc.poll() is None:
+            if not killed:
+                if not stop_now:
+                    try:
+                        stop_now = store.load(wt_path).stop_requested
+                    except OSError:
+                        pass
+                if stop_now:
+                    killed = True
+                    threading.Thread(target=compat.kill_tree, args=(proc.pid, 4.0), daemon=True).start()
+            try:
+                proc.wait(timeout=0.25)
+            except subprocess.TimeoutExpired:
+                pass
         code = proc.wait()
+        # A child the task left behind may keep the pipe open: don't wait on it for long.
+        reader.join(timeout=2 if killed else 10)
         if formatter and getattr(formatter, "is_error", False) and code == 0:
             code = 1
         if code < 0:

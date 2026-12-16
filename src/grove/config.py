@@ -148,6 +148,7 @@ class Settings:
     branch_prefix: str = ""
     autostart: bool = True
     notify: bool = True
+    splash: bool = True
     open_mode: str = "auto"
     editor: str = ""
     fix_prompt: str = ""
@@ -239,6 +240,7 @@ def load_settings() -> Settings:
         branch_prefix=data.get("branch_prefix", ""),
         autostart=bool(data.get("autostart", True)),
         notify=bool(data.get("notify", True)),
+        splash=bool(data.get("splash", True)),
         open_mode=data.get("open_mode", "auto"),
         editor=data.get("editor", ""),
         fix_prompt=data.get("fix_prompt", "").strip(),
