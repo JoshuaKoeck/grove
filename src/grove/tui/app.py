@@ -704,12 +704,21 @@ class GroveApp(App[None]):
         sig = (path, tuple(a.get("id") for a in open_asks))
         if not self._changed(box, sig):
             return
-        await box.remove_children()
+        # Keep the cards still waiting, so what's typed into one survives an answer to another.
+        ids = {a.get("id") for a in open_asks}
+        kept = set()
+        for card in list(box.query(AskCard)):
+            if card.ask.get("id") in ids:
+                kept.add(card.ask.get("id"))
+            else:
+                await card.remove()
         label = (self.settings.agents.get(st.agent) or self.settings.agent(None)).label
-        await box.mount_all([AskCard(a, label) for a in open_asks])
+        new = [AskCard(a, label) for a in open_asks if a.get("id") not in kept]
+        if new:
+            await box.mount_all(new)
         box.display = bool(open_asks)
-        if open_asks:
-            for w in box.query("Button"):
+        if new and not isinstance(self.focused, Input):
+            for w in new[0].query("Button"):
                 if not w.disabled:
                     w.focus()
                     break

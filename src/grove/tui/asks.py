@@ -114,11 +114,21 @@ class AskCard(Vertical):
             event.button.set_class(label in chosen, "-picked")
             return
         self.picked[int(i)] = [label]
-        for b in self.query(f".ask-option Button"):
+        for b in self.query(".ask-option Button"):
             if (b.id or "").startswith(f"opt-{i}-"):
                 b.set_class(b is event.button, "-picked")
+        self.query_one(f"#other-{i}", Input).value = ""  # one answer: the option you clicked
         if len(self.questions) == 1:
             self._send()
+
+    @on(Input.Changed, ".ask-other")
+    def _typing(self, event: Input.Changed) -> None:
+        i = int((event.input.id or "other-0").split("-")[1])
+        if event.value.strip() and not self.questions[i].get("multiSelect"):
+            self.picked.pop(i, None)  # one answer: the one you're typing
+            for b in self.query(".ask-option Button"):
+                if (b.id or "").startswith(f"opt-{i}-"):
+                    b.remove_class("-picked")
 
     @on(Input.Submitted, ".ask-other")
     def _other(self, event: Input.Submitted) -> None:

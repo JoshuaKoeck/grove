@@ -98,7 +98,7 @@ async def test_signed_out_offers_to_sign_in(env, monkeypatch):
         await click(pilot, "#btn-alf")
         await click(pilot, "#alf-login")
         assert await wait_for(pilot, lambda: bool(ran))
-    assert ran == [(["alf", "login"], ALF_SETUP)]
+    assert ran == [(alf.login_argv(), ALF_SETUP)]
 
 
 @pytest.mark.skipif(not term.supported(), reason="no pseudo-terminal support here")

@@ -8,6 +8,16 @@ from grove import actions, approvals, config, git, runner
 from grove.store import RUNNING, Store, new_task
 from grove.tui.app import GroveApp
 from grove.tui.asks import AskCard
+from textual.widgets import Input
+
+
+async def wait_for(pilot, cond, timeout=10.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        await pilot.pause(0.1)
+        if cond():
+            return True
+    return False
 
 
 def running_task(env, name="feat"):
@@ -153,11 +163,14 @@ async def test_the_card_answers_in_grove(env):
         await pilot.pause(0.5)
         app.open_worktree(path)
         await pilot.pause(0.5)
-        cards = list(app.query(AskCard))
-        assert len(cards) == 2
-        await pilot.click("#ask-always")
+        assert len(app.query(AskCard)) == 2
+        await pilot.click("#other-0")  # half-typed in the question card…
+        await pilot.press(*"Mar")
+        await pilot.click("#ask-always")  # …while the other one's answered
+        assert await wait_for(pilot, lambda: len(app.query(AskCard)) == 1)
+        assert app.query_one("#other-0", Input).value == "Mar"
         await pilot.click("#opt-0-1")
-        await pilot.pause(0.3)
+        assert await wait_for(pilot, lambda: len(app.query(AskCard)) == 0)
     answers = {a["id"]: a["answer"] for a in store.load(path).asks}
     assert answers == {"a1": {"allow": True, "always": True}, "q1": {"answers": {"Which db?": "SQLite"}}}
     assert store.load(path).allow == [{"tool": "Bash", "prefix": "npm test"}]
