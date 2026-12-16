@@ -54,6 +54,10 @@ Find the cause and fix it. Do not disable or skip checks to make them pass.
 #   output       - "claude-stream-json" pretty-prints Claude's event stream
 #   stdin_prompt - Windows only: if the agent is a .cmd/.bat shim (npm installs), the
 #                  prompt goes on stdin and {prompt} becomes this ("" = drop it)
+#   chat_start   - for chats: added to `interactive` to give the chat's session an id
+#                  ({session}), so each chat keeps its own conversation
+#   chat_resume  - added to `interactive` to reopen that session. Without these two, a
+#                  chat continues the latest conversation in the main checkout (`resume`)
 [agents.claude]
 label = "Claude Code"
 interactive = "claude"
@@ -62,6 +66,8 @@ run = "claude -p {prompt} --permission-mode auto --output-format stream-json --v
 run_continue = "claude -p {prompt} --continue --permission-mode auto --output-format stream-json --verbose"
 output = "claude-stream-json"
 stdin_prompt = ""
+chat_start = "--session-id {session}"
+chat_resume = "--resume {session}"
 
 [agents.codex]
 label = "Codex"

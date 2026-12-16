@@ -11,7 +11,8 @@
 
 A mouse-friendly terminal app for working with coding agents across git worktrees.
 
-- **Worktrees in one click.** Each one gets its own branch, folder and agent chat.
+- **Chats**: plain Claude Code, Codex or OpenCode sessions in your main checkout, one click away. They're the agent as you'd run it yourself, so `/mcp`, `!` shell commands and everything else work.
+- **Worktrees in one click.** Each one gets its own branch, folder and agent conversation.
 - **A queue of tasks per worktree.** Tasks run one after another in the background, continuing the same agent conversation (Claude Code, Codex, OpenCode, or any CLI you add). They keep running after you close grove.
 - **Default tasks that run for you**: when a worktree is created, before or after each prompt, and when the queue is done (commit → push → watch CI). If CI fails, grove can hand the failure to the agent, let it fix it, and run the end tasks again.
 - **Overview page**: one look shows what every worktree is doing now and what's next.
@@ -55,12 +56,13 @@ The first time, grove asks which coding agent you use. After that:
 | Do this | Mouse | Key |
 | --- | --- | --- |
 | See everything | **▦ Overview** (top left) | `v` |
+| Chat with an agent in the main checkout | click a chat under **Chats**, **+** for another, **⋯** for options | `c` (the last one) |
 | New worktree | **+ New worktree** | `n` |
 | Open a worktree | click it in the sidebar or on the overview | ↑↓ Enter |
 | Add a task | type in the box at the bottom, press Enter (**⤢** for a long one) | `a` |
 | Add a task to any worktree | the bar at the top of the overview | `a` on the overview |
 | Run / pause / stop the queue | **▶ Run** · **⏸ Pause** · **■ Stop** | `r` `p` `x` |
-| Talk to the agent yourself | **💬 Open …** (continues the queue's conversation) | `o` |
+| Talk to a worktree's agent yourself | **Open …** (continues the queue's conversation) | `o` |
 | Shell / editor in the worktree | **$ Shell** · **✎ Editor** | `t` `e` |
 | Pin to the top | **📌 Pin** | `P` |
 | Default tasks, default agent | **⚙ Settings** | `s` |
@@ -78,6 +80,15 @@ grove ls                                         # every worktree and its queue
 grove config                                     # where the config files are
 ```
 
+## Chats
+
+The **Chats** list above the worktrees is for talking to an agent directly, outside any queue: setting up MCP servers with `/mcp`, running `!` shell commands, asking about the code. A chat opens the agent in the main checkout exactly as you'd start it yourself, and you come back to grove when you exit it. With no chats yet, the list shows one for your default agent; clicking it creates it.
+
+- **Claude Code**: each chat keeps its own conversation (grove starts it with `--session-id` and reopens it with `--resume`).
+- **Codex and OpenCode**: a chat starts fresh the first time, then continues the latest conversation in the main checkout (`codex resume --last`, `opencode --continue`).
+
+**⋯** (or a right click) on a chat renames it, moves it to another agent, starts a new conversation in it, or removes it from the list. The conversation itself stays in the agent's history. The list is kept in `.git/grove/chats.json`.
+
 ## How the queue runs
 
 For each prompt you add, grove runs:
@@ -88,7 +99,7 @@ For each prompt you add, grove runs:
 
 When nothing is left, the **when the queue is done** defaults run once, for example Push → Watch CI. Add more work later and they run again.
 
-The first prompt in a worktree starts a conversation. Later prompts continue it (`claude -p --continue`, `codex exec resume --last`, `opencode run --continue`). **↺ New chat** makes the next prompt start fresh. **💬 Open** resumes the same conversation interactively, so you can take over.
+The first prompt in a worktree starts a conversation. Later prompts continue it (`claude -p --continue`, `codex exec resume --last`, `opencode run --continue`). **↺ Fresh start** makes the next prompt start a new one. **Open** resumes the same conversation interactively, so you can take over.
 
 If a task fails, grove does what its **If it fails** setting says:
 
@@ -136,6 +147,7 @@ src/grove/
   config.py       settings, agents, default tasks
   git.py          worktree and status helpers
   store.py        per-worktree queue state (JSON + file locks)
+  chats.py        the Chats list and the command that opens each chat
   runner.py       background queue runner (one detached process per worktree)
   actions.py      what the buttons do, independent of the UI
   formatters.py   readable output for Claude's stream-json

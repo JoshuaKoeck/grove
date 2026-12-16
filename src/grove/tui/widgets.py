@@ -163,6 +163,43 @@ class WorktreeItem(ListItem):
         self.set_class(selected, "-current")
 
 
+class ChatRow(Static):
+    """One chat in the sidebar. A click opens it; the ⋯ at the end (or a right click) shows options.
+
+    With chat=None it stands in for the first chat, which is made when it's first clicked."""
+
+    class Open(Message):
+        def __init__(self, chat_id: str | None) -> None:
+            super().__init__()
+            self.chat_id = chat_id
+
+    class Menu(Message):
+        def __init__(self, chat_id: str | None) -> None:
+            super().__init__()
+            self.chat_id = chat_id
+
+    def __init__(self, chat_id: str | None, name: str, agent_label: str, last: bool) -> None:
+        super().__init__(classes="chat-row", id=f"chat-{chat_id or 'first'}")
+        self.chat_id = chat_id
+        self.tooltip = "Open this chat  ·  ⋯ for options"
+        grid = Table.grid(expand=True)
+        grid.add_column(width=2, no_wrap=True)
+        grid.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
+        grid.add_column(justify="right", no_wrap=True)
+        title = Text(name, style=FG)
+        if name != agent_label:
+            title.append(f"  {agent_label}", style=FAINT)
+        grid.add_row(Text("❯", style=f"bold {PRIMARY if last else MUTED}"), title, Text("⋯", style=MUTED))
+        self.update(grid)
+
+    def on_click(self, event) -> None:
+        event.stop()
+        if getattr(event, "button", 1) == 3 or event.x >= self.size.width - 3:
+            self.post_message(self.Menu(self.chat_id))
+        else:
+            self.post_message(self.Open(self.chat_id))
+
+
 # ---------------------------------------------------------------- queue
 
 

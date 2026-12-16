@@ -30,11 +30,13 @@ from textual.widgets import (
     TabPane,
 )
 
-from .. import actions, compat, config, git, runner
+from .. import actions, chats, compat, config, git, runner
+from ..chats import Chats
 from ..config import load_default_tasks, load_settings
 from ..store import DONE, FAILED, PENDING, RUNNING, SKIPPED, Store, WtState
 from .screens import (
     AgentPickerScreen,
+    ChatScreen,
     ConfirmScreen,
     HelpScreen,
     NewWorktreeScreen,
@@ -45,7 +47,7 @@ from .screens import (
 from .theme import BRAND, ERROR, ERROR_BG, FAINT, GROVE_THEME, MUTED, NEUTRAL_BG, PRIMARY, PRIMARY_BG, RUNNING_BG, STAR
 from .theme import RUNNING as AMBER
 from .splash import SplashScreen
-from .widgets import PIN, TaskItem, WorktreeItem, WtCard, WtView, pill
+from .widgets import PIN, ChatRow, TaskItem, WorktreeItem, WtCard, WtView, pill
 
 KIND_SHORT = [("Prompt", "prompt"), ("Shell", "shell")]
 GUI_EDITORS = {"cursor", "code", "code-insiders", "zed", "subl", "windsurf", "idea", "webstorm", "pycharm", "fleet", "mate"}
@@ -85,7 +87,8 @@ class GroveApp(App[None]):
         Binding("r", "run", "Run"),
         Binding("p", "pause", "Pause"),
         Binding("x", "stop", "Stop"),
-        Binding("o", "open_chat", "Open chat"),
+        Binding("c", "chat", "Chat"),
+        Binding("o", "open_chat", "Open agent"),
         Binding("t", "shell", "Shell", show=False),
         Binding("e", "editor", "Editor", show=False),
         Binding("P", "pin", "Pin"),
@@ -99,6 +102,8 @@ class GroveApp(App[None]):
         self.repo = repo
         self.settings = load_settings()
         self.store = Store(repo.state_root)
+        self.chats = Chats(repo.state_root)
+        self._chat_sig: object = None
         self.wts: list[git.Worktree] = []
         self.states: dict[Path, WtState] = {}
         self.alive: dict[Path, bool] = {}
@@ -133,6 +138,12 @@ class GroveApp(App[None]):
         with Horizontal(id="body"):
             with Vertical(id="sidebar"):
                 yield Button("◫  Overview", id="btn-overview", classes="nav -current", compact=True)
+                with Horizontal(id="chats-head"):
+                    yield Label("CHATS", classes="section")
+                    yield Static("", classes="spacer")
+                    yield Button("+", id="btn-add-chat", compact=True, classes="chip ghost icon",
+                                 tooltip="New chat in the main checkout")
+                yield Vertical(id="chat-list")
                 yield Label("WORKTREES", id="wt-count", classes="section")
                 yield ListView(id="wt-list", initial_index=None)
                 yield Button("+  New worktree", id="btn-new", compact=True, classes="chip primary wide")
@@ -155,8 +166,8 @@ class GroveApp(App[None]):
                         yield Label("", id="wt-title", classes="page-title")
                         yield Static("", id="wt-meta")
                         yield Select(agent_opts, allow_blank=False, id="agent-select", compact=True)
-                        yield Button("↺ New chat", id="btn-new-chat", compact=True, classes="chip ghost",
-                                     tooltip="The next prompt starts a fresh conversation")
+                        yield Button("↺ Fresh start", id="btn-new-chat", compact=True, classes="chip ghost",
+                                     tooltip="The next queued prompt starts a new conversation")
                     with Horizontal(id="actions"):
                         yield Button("▶ Run", id="btn-run", compact=True, classes="chip success")
                         yield Button("‖ Pause", id="btn-pause", compact=True, classes="chip",
@@ -362,7 +373,25 @@ class GroveApp(App[None]):
         setattr(widget, "_grove_sig", sig)
         return True
 
+    async def update_chats(self) -> None:
+        """The CHATS list. With none yet, one row for the default agent stands in for the first."""
+        items = self.chats.list()
+        last = max(items, key=lambda c: c.opened).id if any(c.opened for c in items) else None
+        default = self.settings.agent(None)
+        sig = [(c.id, c.name, c.agent, c.id == last) for c in items] or [("first", default.key)]
+        if sig == self._chat_sig:
+            return
+        self._chat_sig = sig
+        box = self.query_one("#chat-list", Vertical)
+        await box.remove_children()
+        if items:
+            rows = [ChatRow(c.id, c.name, self.settings.agent(c.agent).label, c.id == last) for c in items]
+        else:
+            rows = [ChatRow(None, default.label, default.label, True)]
+        await box.mount_all(rows)
+
     async def update_sidebar(self) -> None:
+        await self.update_chats()
         order = self.ordered()
         keys = [w.path for w in order]
         lv = self.query_one("#wt-list", ListView)
@@ -726,6 +755,77 @@ class GroveApp(App[None]):
         else:
             self.open_interactive(argv, path, f"{agent.label} · {path.name}")
 
+    # ------------------------------------------------------------ chats
+
+    def action_chat(self) -> None:
+        """Open the chat used last (making the first one if there's none)."""
+        items = self.chats.list()
+        if not items:
+            self.start_chat("", self.settings.agent(None).key)
+            return
+        self.open_chat(max(items, key=lambda c: (c.opened, c.created)).id)
+
+    def start_chat(self, name: str, agent_key: str) -> None:
+        agent = self.settings.agent(agent_key)
+        chat = self.chats.add(name, agent.key, fallback=agent.label)
+        self.open_chat(chat.id)
+
+    def open_chat(self, chat_id: str) -> None:
+        chat = self.chats.get(chat_id)
+        if chat is None:
+            return
+        agent = self.settings.agent(chat.agent)
+        if not config.agent_installed(agent):
+            self.notify(f"{agent.label} isn't installed (or isn't on your PATH)", severity="error")
+            return
+        argv = chats.command(agent, chat)
+        self.chats.opened(chat.id)
+        self._chat_sig = None
+        self.open_interactive(argv, self.repo.root, f"{agent.label} · {chat.name}")
+        self.call_later(self.tick)
+
+    @on(ChatRow.Open)
+    def _chat_row_open(self, event: ChatRow.Open) -> None:
+        if event.chat_id is None:
+            self.start_chat("", self.settings.agent(None).key)
+        else:
+            self.open_chat(event.chat_id)
+
+    @on(ChatRow.Menu)
+    def _chat_row_menu(self, event: ChatRow.Menu) -> None:
+        chat = self.chats.get(event.chat_id) if event.chat_id else None
+        if chat is None:
+            self.action_new_chat()
+            return
+        label = self.settings.agent(chat.agent).label
+        opened = f"last opened {time.strftime('%d %b %H:%M', time.localtime(chat.opened))}" if chat.opened else "not opened yet"
+        info = f"{label} in the main checkout ({self.repo.root.name}), {opened}."
+
+        def done(result: tuple[str, str, str] | None) -> None:
+            if result is None:
+                return
+            action, name, agent = result
+            if action == "remove":
+                self.chats.remove(chat.id)
+                self.notify(f"Removed “{chat.name}”. Its conversation stays in {label}'s history.", timeout=4)
+            else:
+                self.chats.update(chat.id, name, agent)
+                if action == "fresh":
+                    self.chats.new_conversation(chat.id)
+                if action in ("open", "fresh"):
+                    self.open_chat(chat.id)
+            self._chat_sig = None
+            self.call_later(self.tick)
+
+        self.push_screen(ChatScreen(self.settings, chat.name, chat.agent, info), done)
+
+    def action_new_chat(self) -> None:
+        def done(result: tuple[str, str, str] | None) -> None:
+            if result:
+                self.start_chat(result[1], result[2])
+
+        self.push_screen(ChatScreen(self.settings), done)
+
     def action_shell(self) -> None:
         if path := self._need_current():
             self.open_interactive(compat.user_shell(), path, f"shell · {path.name}")
@@ -1035,6 +1135,7 @@ class GroveApp(App[None]):
             "btn-editor": self.action_editor,
             "btn-pin": self.action_pin,
             "btn-remove": self.action_remove_worktree,
+            "btn-add-chat": self.action_new_chat,
         }
         fn = handlers.get(event.button.id or "")
         if fn:

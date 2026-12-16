@@ -44,6 +44,8 @@ class Agent:
     run_continue: str
     output: str = ""
     stdin_prompt: str | None = None  # Windows .cmd shims: send the prompt on stdin, {prompt} -> this
+    chat_start: str = ""  # added to `interactive` to give a chat's session its id ({session})
+    chat_resume: str = ""  # added to `interactive` to reopen that session
 
 
 @dataclass
@@ -231,6 +233,8 @@ def load_settings() -> Settings:
             run_continue=a.get("run_continue", a["run"]),
             output=a.get("output", ""),
             stdin_prompt=a.get("stdin_prompt"),
+            chat_start=a.get("chat_start", ""),
+            chat_resume=a.get("chat_resume", ""),
         )
     if not agents:
         raise ConfigError("no agents configured")

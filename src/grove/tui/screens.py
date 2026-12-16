@@ -118,6 +118,75 @@ class ConfirmScreen(ModalScreen[str | None]):
         self.dismiss(None)
 
 
+# ---------------------------------------------------------------- chats
+
+
+class ChatScreen(ModalScreen[tuple[str, str, str] | None]):
+    """A new chat, or the options for one. Returns (action, name, agent), where action is "open",
+    "fresh" (open it with a new conversation), "save" or "remove"."""
+
+    def __init__(self, settings: Settings, name: str = "", agent: str = "", info: str = "") -> None:
+        super().__init__()
+        self.settings = settings
+        self.new = not name
+        self.name_value = name
+        self.agent_value = agent or settings.agent(None).key
+        self.info = info
+
+    def compose(self) -> ComposeResult:
+        agents = self.settings.agents.values()
+        with Vertical(id="dialog", classes="chat-dialog"):
+            yield Label("New chat" if self.new else self.name_value, classes="title")
+            yield Static(
+                self.info
+                or "The agent as you'd run it yourself, in the main checkout. Its own commands work there, "
+                "like /mcp or ! for a shell command. Exit it to come back to grove.",
+                classes="message muted",
+            )
+            with Grid(classes="two-col"):
+                with Vertical():
+                    yield Label("Name")
+                    yield Input(value=self.name_value, placeholder="optional", id="chat-name")
+                with Vertical():
+                    yield Label("Agent")
+                    yield Select(
+                        [(a.label + ("" if config.agent_installed(a) else " (not installed)"), a.key) for a in agents],
+                        value=self.agent_value,
+                        allow_blank=False,
+                        id="chat-agent",
+                    )
+            with Horizontal(classes="buttons"):
+                if self.new:
+                    yield Button("Start chat", id="open", variant="primary")
+                else:
+                    yield Button("Open", id="open", variant="primary")
+                    yield Button("New conversation", id="fresh",
+                                 tooltip="Leave this conversation in the agent's history and start another")
+                    yield Button("Remove", id="remove", variant="error",
+                                 tooltip="Take it off the list; the conversation stays in the agent's history")
+                yield Button("Cancel", id="cancel")
+
+    def on_mount(self) -> None:
+        if self.new:
+            self.query_one("#chat-name", Input).focus()
+        else:
+            self.query_one("#open", Button).focus()
+
+    def _result(self, action: str) -> tuple[str, str, str]:
+        return (action, self.query_one("#chat-name", Input).value.strip(), str(self.query_one("#chat-agent", Select).value))
+
+    @on(Input.Submitted, "#chat-name")
+    def _submitted(self) -> None:
+        self.dismiss(self._result("open" if self.new else "save"))
+
+    @on(Button.Pressed)
+    def _pressed(self, event: Button.Pressed) -> None:
+        self.dismiss(None if event.button.id == "cancel" else self._result(str(event.button.id)))
+
+    def key_escape(self) -> None:
+        self.dismiss(None)
+
+
 # ---------------------------------------------------------------- new worktree
 
 
@@ -583,8 +652,12 @@ class SettingsScreen(Screen[None]):
 
 class HelpScreen(ModalScreen[None]):
     TEXT = """\
-[b]Worktrees[/b] are on the left. Click one to open it. ★ pinned ones stay on top.
-Each worktree has its own branch, folder and agent chat.
+[b]Chats[/b] (top left) are plain agent sessions in the main checkout, as if you
+had started the agent yourself: /mcp, ! shell commands and the rest all work.
+Click one to open it, + for another, ⋯ to rename, start over or remove one.
+
+[b]Worktrees[/b] are below. Click one to open it. ★ pinned ones stay on top.
+Each worktree has its own branch, folder and agent conversation.
 
 [b]Queue[/b]: type a task at the bottom and press Enter. Tasks run one by one in
 the background, continuing the same agent conversation. They keep running
@@ -595,10 +668,10 @@ before or after each prompt, and when the queue is done (e.g. push and watch CI)
 A default set to "fix" asks the agent to fix a failure, then runs the end
 tasks again.
 
-[b]Open chat[/b] opens the agent in the worktree, continuing the queue's
+[b]Open[/b] (in a worktree) opens the agent there, continuing the queue's
 conversation so you can take over.
 
-[b]Keys[/b]  n new · a add task · r run · p pause · x stop · o open chat
+[b]Keys[/b]  c chat · n new · a add task · r run · p pause · x stop · o open agent
       t shell · e editor · P pin · s settings · ? help · q quit"""
 
     def compose(self) -> ComposeResult:

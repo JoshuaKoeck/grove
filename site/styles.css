@@ -460,6 +460,10 @@ h3 {
   font-size: 15px;
   line-height: 1.6;
 }
+.feature code {
+  font: 13.5px var(--mono);
+  color: var(--fg);
+}
 .feature::after {
   content: "";
   position: absolute;
