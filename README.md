@@ -70,6 +70,7 @@ The first time, grove asks which coding agent you use. After that:
 | Talk to a worktree's agent yourself | **Open …** (continues the queue's conversation) | `o` |
 | Shell / editor in the worktree | **$ Shell** · **✎ Editor** | `t` `e` |
 | Deploy to Alf | **▟▙ alf** (top bar) · **▟▙ Deploy** (a worktree) | |
+| See the app and what the agent shows you, in your browser | **Browser ↗** (top bar) | `b` |
 | Leave the terminal panel | click outside it | ctrl+] |
 | Copy from the terminal panel | drag over it (double click: a word, triple: the line) | |
 | Pin to the top | **☆** next to the worktree's name | `P` |
@@ -108,6 +109,22 @@ The **Chats** list above the worktrees is for talking to an agent directly, outs
 - **Codex and OpenCode**: a chat starts fresh the first time, then continues the latest conversation in the main checkout (`codex resume --last`, `opencode --continue`).
 
 **⋯** (or a right click) on a chat renames it, moves it to another agent, starts a new conversation in it, or removes it from the list. The conversation itself stays in the agent's history. The list is kept in `.git/grove/chats.json`.
+
+## grove in your browser
+
+A terminal can't show a web app or a picture, so grove gives you a page for them, the way an app has a preview pane. **Browser ↗** (top right, or `b`) hands you its link. Open it beside grove; it follows the worktree you open in grove.
+
+- **Preview** shows the worktree's dev server: grove notices when one starts there (any process listening, run from inside the worktree) and shows it, with an address bar and **↗** to open it in its own tab. It goes through the panel's own address, so one link reaches every dev server, live reload included.
+- **Files** has what your agent showed you, and the images changed today (not committed yet, or committed in the last day). Images, HTML pages, PDFs and videos show as they are, Markdown and code readably.
+
+Claude Code gets a `show` tool for it, in chats and tasks: "show me the sign-in page", or it uses it by itself after starting a dev server, changing how something looks or taking a screenshot. The page goes there on its own, and grove says so in a notice.
+
+**Who can open it:**
+
+- On an Alf computer, **Browser ↗** shares the panel's port (`computer share`), for the people of your Alf organization, signed in. The link stays the same.
+- Anywhere else it's on `http://localhost:7300`, for you. Over SSH, forward the port: `ssh -L 7300:localhost:7300 …`.
+
+Either way, the link carries a key that the page asks for. grove keeps it in `.git/grove/panel.json`. The page never hands out files from `.git`, or secret-looking ones (`.env`, keys, credentials), unless the agent showed you that very file. `panel = false` in config.toml turns it off, and `panel_port` picks another port. grove finds dev servers on Linux and macOS; on Windows, type the port in.
 
 ## The terminal panel
 
@@ -273,6 +290,7 @@ On Windows, shell tasks run in Git Bash, so the default tasks work as written. T
 - `wait_for_done` (on): end tasks wait for **Done adding**.
 - `check_tools` (on): at start, offer to install the tools this repo needs that aren't here.
 - `alf_ad` (on): the card about running grove on an Alf computer.
+- `panel` (on) and `panel_port` (7300): grove in your browser.
 - `copy_checked` (off): over SSH, whether the copy check was answered (it isn't shown again).
 
 Default tasks are kept in `~/.config/grove/tasks.toml` (all repos) and `.git/grove/tasks.toml` (one repo). Queue state and logs are in `.git/grove/`, so nothing is ever committed.
@@ -282,7 +300,8 @@ Default tasks are kept in `~/.config/grove/tasks.toml` (all repos) and `.git/gro
 ```
 src/grove/
   cli.py          entry point and grove add / done / ls / ci-wait / config
-  approvals.py    Claude Code's permission prompts and questions, answered in grove, and its settings tools (grove _approve)
+  approvals.py    Claude Code's permission prompts and questions, answered in grove, and its settings and show tools (grove _approve)
+  panel.py        grove in your browser: the page (panel.html), its server, dev servers passed through, what the agent shows
   config.py       settings, agents, default tasks
   git.py          worktree and status helpers
   store.py        per-worktree queue state (JSON + file locks)
@@ -298,6 +317,7 @@ src/grove/
   tui/asks.py     the card for what the agent is waiting on you for
   tui/tools.py    the Tools dialog
   tui/computer.py the Alf computers card and its dialog
+  tui/browser.py  Browser ↗: the link to grove in your browser
   runner.py       background queue runner (one detached process per worktree)
   actions.py      what the buttons do, independent of the UI
   formatters.py   readable output for Claude's stream-json (its text marked as Markdown)

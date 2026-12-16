@@ -330,6 +330,8 @@ NativeSelectScreen {
 .rec-why { padding-left: 4; height: auto; }
 #rec-note { height: auto; margin-top: 1; }
 #dialog.chat-dialog { width: 84; }
+#browser-link { margin-bottom: 1; link-color: $primary; link-style: bold underline; link-color-hover: $primary; link-background-hover: $primary 15%; }
+#browser-note { height: auto; }
 #update-news { margin: 1 0; }
 #update-log { height: 8; background: $background; padding: 0 1; margin-bottom: 1; }
 #dialog.agent-picker Button.agent-choice {

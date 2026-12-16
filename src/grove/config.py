@@ -190,6 +190,8 @@ class Settings:
     wait_for_done: bool = True
     check_tools: bool = True
     alf_ad: bool = True
+    panel: bool = True  # grove in your browser (panel.py)
+    panel_port: int = 7300
     copy_checked: bool = False  # the copy check (over SSH) was answered: it isn't shown again
     agents: dict[str, Agent] = field(default_factory=dict)
 
@@ -300,6 +302,8 @@ def load_settings() -> Settings:
         wait_for_done=bool(data.get("wait_for_done", True)),
         check_tools=bool(data.get("check_tools", True)),
         alf_ad=bool(data.get("alf_ad", True)),
+        panel=bool(data.get("panel", True)),
+        panel_port=int(data.get("panel_port", 7300) or 7300),
         copy_checked=bool(data.get("copy_checked", False)),
         agents=agents,
     )

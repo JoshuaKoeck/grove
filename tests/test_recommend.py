@@ -195,7 +195,7 @@ def test_an_agent_in_a_chat_suggests(env):
     proc, call = mcp(env.root, env.root)
     try:
         call(1, "initialize", {"protocolVersion": "2025-06-18"})
-        assert [t["name"] for t in call(2, "tools/list")["tools"]] == ["settings", "suggest_settings"]  # no approve
+        assert [t["name"] for t in call(2, "tools/list")["tools"]] == ["settings", "suggest_settings", "show"]  # no approve
         text = call(3, "tools/call", {"name": "settings", "arguments": {}})["content"][0]["text"]
         assert "Default tasks" in text and "branch_prefix" in text
         reply = call(4, "tools/call", {"name": "suggest_settings", "arguments": {"suggestions": [
@@ -216,9 +216,9 @@ def test_chats_and_queued_runs_get_the_settings_tools(env):
     args = approvals.chat_args(Path("/r"), Path("/r/wt"))
     server = json.loads(args[1])["mcpServers"]["grove"]["args"]
     assert args[0] == "--mcp-config" and server[-2:] == [str(Path("/r")), str(Path("/r/wt"))]
-    assert args[2:] == ["--allowedTools", *approvals.SETTINGS_TOOLS]
+    assert args[2:] == ["--allowedTools", *approvals.ALLOWED]
     run = approvals.claude_args(Path("/r"), Path("/r/wt"), "t1")
-    assert run[-3:] == ["--allowedTools", *approvals.SETTINGS_TOOLS]  # suggesting needs no asking
+    assert run[-len(approvals.ALLOWED) - 1:] == ["--allowedTools", *approvals.ALLOWED]  # suggesting and showing need no asking
     claude = load_settings().agents["claude"]
     chat = chats.Chat(id="c1", name="Claude Code", agent="claude", session="1111")
     assert chats.command(claude, chat, args)[-4:] == args[-4:]

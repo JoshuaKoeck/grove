@@ -48,6 +48,12 @@ check_tools = true
 # The card in the bottom right about running grove on an Alf computer. Its ✕ turns this off.
 alf_ad = true
 
+# grove in your browser (Browser ↗): a page that follows the worktree you open, with its dev server
+# and what your agent shows you. It's served on panel_port (or the next free one), for you only: on an
+# Alf computer it's shared for your organization, signed in; elsewhere it's on localhost.
+panel = true
+panel_port = 7300
+
 # Over SSH, the first copy asks whether it reached your clipboard (it's up to your terminal), and
 # stays until you answer. Answering turns this on; false asks again.
 copy_checked = false

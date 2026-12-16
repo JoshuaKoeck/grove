@@ -62,6 +62,8 @@ from .screens import NativeSelectScreen
 from .copycheck import CopyCheck
 from .diffview import Changes, DiffScreen, DiffView, load_changes
 from .recommend import RecommendScreen
+from .browser import BrowserScreen
+from ..panel import Panel, load_shown
 from .widgets import PIN, ChatRow, TaskItem, WorktreeItem, WtCard, WtView, markdown_view, pill
 
 KIND_SHORT = [("Prompt", "prompt"), ("Shell", "shell")]
@@ -121,6 +123,7 @@ class GroveApp(App[None]):
         Binding("t", "shell", "Shell", show=False),
         Binding("e", "editor", "Editor", show=False),
         Binding("P", "pin", "Pin"),
+        Binding("b", "browser", "Browser"),
         Binding("s", "settings", "Settings"),
         Binding("question_mark", "help", "Help"),
         Binding("q", "quit", "Quit"),
@@ -156,6 +159,8 @@ class GroveApp(App[None]):
         self.log_partial = ""
         self.log_md: list[str] = []  # the agent's Markdown, until its block is whole
         self._suggestion_files: list[str] = []  # agents' suggestions waiting (recommend.py)
+        self.web: Panel | None = None  # grove in your browser (panel.py)
+        self._shown_at = time.time()  # what agents showed you, up to when it's been told
         self._sidebar_keys: list[Path] = []
         self._queue_keys: list[str] = []
         self._card_keys: list[Path] = []
@@ -180,6 +185,8 @@ class GroveApp(App[None]):
                          tooltip="A newer grove is out")
             yield Button("✨ Suggestions", id="btn-suggestions", compact=True, classes="chip warning",
                          tooltip="Your agent suggested changes to grove's tasks or settings: see them and pick")
+            yield Button("Browser ↗", id="btn-browser", compact=True, classes="chip ghost",
+                         tooltip="grove in your browser: this worktree's dev server, and what your agent shows you")
             yield Button(alf_mark(), id="btn-alf", compact=True, classes="chip ghost alf",
                          tooltip="Deploy to Alf: live, as a candidate, or to a preview")
             yield Button("Settings", id="btn-settings", compact=True, classes="chip ghost")
@@ -314,6 +321,14 @@ class GroveApp(App[None]):
         self.query_one("#copy-check").display = False
         self._place_ad()
         self.scan_worktrees()
+        if self.settings.panel:
+            self.web = Panel(self.repo, self.settings.panel_port)
+            try:
+                started = self.web.start()
+            except Exception:
+                started = False
+            if not started:
+                self.web = None
         here = Path.cwd().resolve()
         self.current = next(
             (w.path for w in self.wts if here == w.path or w.path in here.parents),
@@ -525,6 +540,45 @@ class GroveApp(App[None]):
                         "✨ (top right) shows them; nothing changes until you apply them.",
                         title="✨ Suggestions", timeout=10)
 
+    # ------------------------------------------------------------ grove in your browser
+
+    def action_browser(self) -> None:
+        """Browser ↗: the link to grove's panel (on an Alf computer, shared for your organization first)."""
+        if self.web is None:
+            self.notify("grove's browser panel isn't running: it's turned off (panel = false in config.toml), "
+                        "or no port was free for it.", severity="warning", timeout=8)
+            return
+        self._open_browser()
+
+    @work(thread=True, exclusive=True, group="browser")
+    def _open_browser(self) -> None:
+        web = self.web
+        if web is None:
+            return
+        try:
+            url = web.share()
+        except Exception as e:  # `computer share` said why
+            self.call_from_thread(self.notify, f"Couldn't share grove's panel: {e}", severity="error", timeout=10)
+            url = web.url
+        self.call_from_thread(self.push_screen, BrowserScreen(url, web.port, web.shared))
+
+    def _check_shown(self) -> None:
+        """Say so when an agent shows you something in grove's panel."""
+        newest = None
+        for w in self.wts:
+            items = load_shown(self.repo.state_root, w.path)
+            if items and items[0].get("time", 0) > self._shown_at and (newest is None or items[0]["time"] > newest[1]["time"]):
+                newest = (w, items[0])
+        if newest is None:
+            return
+        w, item = newest
+        self._shown_at = item["time"]
+        what = item.get("caption") or item.get("path") or item.get("copy", "").split("/")[-1] or (
+            f"localhost:{item.get('port')}{item.get('page', '')}" if item.get("kind") == "page" else item.get("url", "it"))
+        who = item.get("by") or "Your agent"
+        self.notify(f"{who} showed you {what} ({w.name}). Browser ↗ (b) opens grove's panel; it's there.",
+                    title="In your browser", timeout=8)
+
     # ------------------------------------------------------------ alf
 
     def action_deploy(self) -> None:
@@ -686,6 +740,10 @@ class GroveApp(App[None]):
             self.scan_worktrees()
         if self.ticks % 4 == 1:
             self._check_suggestions()
+            self._check_shown()
+        if self.web is not None:
+            self.web.set_worktrees(self.wts)
+            self.web.set_current(self.current)
         for w in self.wts:
             try:
                 self.states[w.path] = self.store.load(w.path)
@@ -1387,6 +1445,8 @@ class GroveApp(App[None]):
     def on_unmount(self) -> None:
         for view in self.terms.values():
             view.terminate()
+        if self.web is not None:
+            self.web.stop()
 
     # ------------------------------------------------------------ chats
 
@@ -1835,10 +1895,11 @@ class GroveApp(App[None]):
         self._diff_key_shown = picked.key
         since = self.query_one("#diff-since", Select)
         options = [(r.label, r.key) for r in ranges]
-        if options != self._diff_options:
-            self._diff_options = options
-            since.set_options(options)
-        since.value = picked.key
+        with since.prevent(Select.Changed):  # grove's own: not you picking
+            if options != self._diff_options:
+                self._diff_options = options
+                since.set_options(options)
+            since.value = picked.key
         empty = "No changes yet." if picked.key in ("branch", "head") else "Nothing changed."
         self.query_one("#diff", DiffView).show(changes, self.query_one("#diff", DiffView).picked, empty=empty)
 
@@ -1873,6 +1934,7 @@ class GroveApp(App[None]):
             "btn-suggestions": self.action_suggestions,
             "ov-recommend": self.action_recommend,
             "btn-alf": self.action_deploy,
+            "btn-browser": self.action_browser,
             "btn-deploy": self.action_deploy,
             "btn-done": self.action_done_adding,
             "ad-setup": self.action_alf_computer,

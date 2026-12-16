@@ -28,7 +28,7 @@ grove = "grove.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-grove = ["tui/*.tcss", "default_config.toml"]
+grove = ["tui/*.tcss", "default_config.toml", "panel.html"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

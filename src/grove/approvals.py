@@ -7,6 +7,7 @@ grove shows it, and waits for the answer grove writes back.
 
 The same server, in chats too, lets Claude Code read grove's settings and default tasks and suggest
 changes (`settings`, `suggest_settings`): those wait in grove until you apply them (recommend.py).
+And `show` puts a page or a file in front of you, in grove's panel in your browser (panel.py).
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from .store import RUNNING, Store
 
 TOOL = "mcp__grove__approve"  # what --permission-prompt-tool names: server "grove", tool "approve"
 SETTINGS_TOOLS = ["mcp__grove__settings", "mcp__grove__suggest_settings"]  # only suggest: no need to ask
+ALLOWED = [*SETTINGS_TOOLS, "mcp__grove__show"]  # showing you something changes nothing either
 EDITS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 QUESTION = "AskUserQuestion"
 
@@ -37,13 +39,13 @@ def claude_args(repo_root: Path, wt_path: Path, task_id: str) -> list[str]:
     """Added at the end of a queued Claude Code run."""
     return [
         "--permission-prompt-tool", TOOL, "--mcp-config", mcp_config(repo_root, wt_path, task_id),
-        "--allowedTools", *SETTINGS_TOOLS,
+        "--allowedTools", *ALLOWED,
     ]
 
 
 def chat_args(repo_root: Path, wt_path: Path) -> list[str]:
-    """Added at the end of a Claude Code chat grove opens: grove's settings tools, no approvals."""
-    return ["--mcp-config", mcp_config(repo_root, wt_path), "--allowedTools", *SETTINGS_TOOLS]
+    """Added at the end of a Claude Code chat grove opens: grove's settings tools and show, no approvals."""
+    return ["--mcp-config", mcp_config(repo_root, wt_path), "--allowedTools", *ALLOWED]
 
 
 # ---------------------------------------------------------------- what's asked, in words
@@ -289,6 +291,50 @@ def call_settings_tool(name: str, args: dict, repo_root: str, wt_path: str) -> s
     return "\n".join(lines)
 
 
+SHOW_TOOL = {
+    "name": "show",
+    "description": (
+        "Show the person something in grove's panel, a page in their browser beside grove (the app running "
+        "you) that follows this worktree: a page of an app you're running (a localhost address like "
+        "http://localhost:5173/login, or just the port), or a file (an image, a screenshot, an HTML page, a PDF, "
+        "Markdown, code; a path in this worktree, or anywhere on this machine). The panel goes to it by itself. "
+        "Use it when you've started a dev server, changed how something looks, made an image or taken a screenshot: "
+        "the person can't see your screen otherwise. It answers with the panel's address, for the person."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "what": {"type": "string", "description": "A file path, a localhost address or a port"},
+            "caption": {"type": "string", "description": "A few words on what it is, e.g. 'The new sign-in page'"},
+        },
+        "required": ["what"],
+    },
+}
+
+
+def call_show(args: dict, repo_root: str, wt_path: str) -> str:
+    from . import git, panel
+    from .config import load_settings
+
+    repo = git.find_repo(repo_root)
+    what, caption = str(args.get("what") or ""), str(args.get("caption") or "")
+    by = next((a.label for a in load_settings().agents.values() if a.grove_prompts), "")
+    item = panel.add_shown(repo.state_root, Path(wt_path), what, caption, by)
+    lines = []
+    found = panel.listening() if item["kind"] == "page" else {}
+    if found and item["port"] not in found:
+        lines.append(f"Nothing listens on port {item['port']} yet: start the server, and the panel shows it then.")
+    url = panel.link(repo.state_root)
+    info = panel.read_info(repo.state_root)
+    if url and (info.get("shared") or not panel.on_alf()):
+        lines.insert(0, f"Shown in grove's panel. The person opens it in their browser (it goes there by itself "
+                        f"if it's open): {url}")
+    else:
+        lines.insert(0, "Shown in grove's panel. The person opens it with Browser ↗, top right in grove; "
+                        "it shows there by itself once it's open.")
+    return "\n".join(lines)
+
+
 def serve(repo_root: str, wt_path: str, task_id: str = "") -> int:
     """A minimal MCP server on stdin/stdout: `approve` for a queued task (task_id), and grove's
     settings tools, for a queued task or a chat."""
@@ -332,16 +378,19 @@ def serve(repo_root: str, wt_path: str, task_id: str = "") -> int:
             version = (req.get("params") or {}).get("protocolVersion", "2024-11-05")
             result = {"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": "grove", "version": "1"}}
         elif method == "tools/list":
-            tools = settings_tools()
+            tools = settings_tools() + [SHOW_TOOL]
             if task_id:
                 tools.insert(0, {"name": "approve", "description": "Ask the person running grove", "inputSchema": schema})
             result = {"tools": tools}
         elif method == "tools/call":
             params = req.get("params") or {}
             name, args = params.get("name"), params.get("arguments") or {}
-            if name in ("settings", "suggest_settings"):
+            if name in ("settings", "suggest_settings", "show"):
                 try:
-                    text, failed = call_settings_tool(name, args, repo_root, wt_path), False
+                    if name == "show":
+                        text, failed = call_show(args, repo_root, wt_path), False
+                    else:
+                        text, failed = call_settings_tool(name, args, repo_root, wt_path), False
                 except Exception as e:  # the agent should hear what went wrong, not lose the server
                     text, failed = f"grove couldn't do that: {e}", True
                 result = {"content": [{"type": "text", "text": text}], "isError": failed}
