@@ -46,6 +46,13 @@ sudo apt-get install -y -qq tmux
   && sudo apt-get update \
   && sudo apt-get install -y gh
 curl -LsSf https://raw.githubusercontent.com/JoshuaKoeck/grove/main/install.sh | sh
+
+# home: an ssh login reads ~/.profile (which reads ~/.bashrc and puts ~/.local/bin on PATH).
+# The computer's home is a fresh disk, so the system's usual ones (/etc/skel) aren't there yet.
+cp -Rn /etc/skel/. ~/ 2>/dev/null || true
+if [ ! -f ~/.profile ] && [ ! -f ~/.bash_profile ]; then
+  printf '%s\n' 'PATH="$HOME/.local/bin:$PATH"' '[ -n "$BASH_VERSION" ] && [ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"' > ~/.profile
+fi
 cat >> ~/.bashrc <<'GROVE'
 
 # grove: each login opens grove, in tmux so it keeps running. ctrl+b d leaves it (and gives you this shell).

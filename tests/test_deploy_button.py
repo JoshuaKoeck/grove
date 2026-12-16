@@ -102,6 +102,39 @@ def test_it_asks_when_the_form_had_none_and_later_logins_go_back(tmp_path, monke
     assert ran[-1][-2:] == ["", str(tmp_path / "shop")]  # SETUP skips what's done, and attaches
 
 
+def run_in_pty(argv: list[str], home: Path, before: str = "") -> str:
+    env = {k: v for k, v in os.environ.items() if k != "GROVE_START"}
+    env["HOME"] = str(home)
+    done = []
+    s = term.Session(argv, str(home), 10, 100, on_exit=done.append, env=env)
+    deadline = time.time() + 10
+    while not done and time.time() < deadline:
+        time.sleep(0.05)
+    return s.text()
+
+
+@pytest.mark.skipif(not term.supported() or compat.IS_WINDOWS, reason="needs bash and a POSIX pseudo-terminal")
+def test_an_ssh_login_on_a_fresh_home_reaches_grove(tmp_path):
+    """The computer's home starts empty: no ~/.profile, which is what a login shell reads, so
+    the install puts the system's (or a small one) there first."""
+    home = tmp_path / "home"
+    (home / ".local" / "bin").mkdir(parents=True)
+    fake = home / ".local" / "bin" / "grove"
+    fake.write_text(FAKE_GROVE)
+    fake.chmod(0o755)
+    install = button()["computers"]["grove"]["install"]
+    setup_home = install[install.index("# home"):]
+    r = subprocess.run(["bash", "-c", setup_home], cwd=home, env={**os.environ, "HOME": str(home)},
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert (home / ".profile").exists() or (home / ".bash_profile").exists()
+
+    out = run_in_pty(["bash", "-lic", "command -v grove; echo shell-ready"], home)  # what alf ssh starts
+    assert "grove _computer-start start=0" in out, out
+    flat = "".join(line.rstrip() for line in out.splitlines())  # long paths wrap at the terminal's width
+    assert str(fake) in flat and "shell-ready" in out  # and grove is on PATH in that shell
+
+
 FAKE_GROVE = """#!/bin/sh
 echo "grove $1 start=$GROVE_START"
 """
