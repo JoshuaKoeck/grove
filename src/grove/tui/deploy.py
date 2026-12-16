@@ -185,6 +185,8 @@ class DeployScreen(ModalScreen[Run | None]):
         return git.slugify(branch.split("/")[-1])[:30] or "preview"
 
     def on_mount(self) -> None:
+        if not self.children:
+            return  # closed before it was built (grove quitting)
         self._ready()
         if self.state != "install":
             self._check_signed_in()

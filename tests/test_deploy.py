@@ -124,7 +124,9 @@ async def test_without_alf_it_installs_it_then_carries_on(env, tmp_path, monkeyp
         assert app.screen.state == "install"
         await click(pilot, "#alf-install")
         assert await wait_for(pilot, lambda: ALF_SETUP in app.terms)
-        assert await wait_for(pilot, lambda: isinstance(app.screen, DeployScreen), timeout=20)
+        assert await wait_for(
+            pilot, lambda: isinstance(app.screen, DeployScreen) and bool(app.screen.query("#alf-deploy")), timeout=20
+        )
         assert app.screen.state == "deploy"
         assert exe.exists() and "Installed" in app.terms[ALF_SETUP].session.text()
 
