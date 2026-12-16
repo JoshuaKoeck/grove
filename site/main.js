@@ -133,7 +133,7 @@
 
   // Each step is a short script of frames: [ms to wait first, rows, pill, activity]
   const STEPS = [
-    [[0, [row("login", "pending"), row("tests", "pending")], ["2 queued", ""], "<b>+</b> one task per line, then Enter"]],
+    [[0, [row("login", "pending"), row("tests", "pending")], ["2 queued", ""], "<b>↵</b> adds a task  ·  <b>Done adding</b> when that's all"]],
     [
       [0, [row("login", "running"), row("c1", "pending"), row("tests", "pending"), row("c2", "pending")], ["running", "running"], "⏺ <b>Read</b> src/auth/session.ts"],
       [1300, null, null, "⏺ <b>Write</b> src/pages/login.tsx"],
