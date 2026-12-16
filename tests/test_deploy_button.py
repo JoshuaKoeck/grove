@@ -127,10 +127,10 @@ def test_an_ssh_login_on_a_fresh_home_reaches_grove(tmp_path):
     r = subprocess.run(["bash", "-c", setup_home], cwd=home, env={**os.environ, "HOME": str(home)},
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-    assert (home / ".profile").exists() or (home / ".bash_profile").exists()
 
     out = run_in_pty(["bash", "-lic", "command -v grove; echo shell-ready"], home)  # what alf ssh starts
-    assert "grove _computer-start start=0" in out, out
+    files = {p.name: p.read_text(errors="replace") for p in home.iterdir() if p.is_file()}
+    assert "grove _computer-start start=0" in out, (out, files)
     flat = "".join(line.rstrip() for line in out.splitlines())  # long paths wrap at the terminal's width
     assert str(fake) in flat and "shell-ready" in out  # and grove is on PATH in that shell
 

@@ -47,15 +47,18 @@ sudo apt-get install -y -qq tmux
   && sudo apt-get install -y gh
 curl -LsSf https://raw.githubusercontent.com/JoshuaKoeck/grove/main/install.sh | sh
 
-# home: an ssh login reads ~/.profile (which reads ~/.bashrc and puts ~/.local/bin on PATH).
-# The computer's home is a fresh disk, so the system's usual ones (/etc/skel) aren't there yet.
+# home: the computer's home is a fresh disk, without the system's usual files (/etc/skel).
 cp -Rn /etc/skel/. ~/ 2>/dev/null || true
-if [ ! -f ~/.profile ] && [ ! -f ~/.bash_profile ]; then
-  printf '%s\n' 'PATH="$HOME/.local/bin:$PATH"' '[ -n "$BASH_VERSION" ] && [ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"' > ~/.profile
-fi
+# An ssh login reads the first of these there is, and that one has to read ~/.bashrc.
+login=~/.profile
+for f in ~/.bash_profile ~/.bash_login ~/.profile; do
+  if [ -f "$f" ]; then login=$f; break; fi
+done
+grep -qs bashrc "$login" || echo '[ -n "$BASH_VERSION" ] && [ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"' >> "$login"
 cat >> ~/.bashrc <<'GROVE'
 
 # grove: each login opens grove, in tmux so it keeps running. ctrl+b d leaves it (and gives you this shell).
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="$HOME/.local/bin:$PATH" ;; esac
 if [ -z "${TMUX:-}" ] && [ "${GROVE_START:-1}" != 0 ] && [ -t 0 ] && [ -x "$HOME/.local/bin/grove" ]; then
   GROVE_START=0 "$HOME/.local/bin/grove" _computer-start
 fi
