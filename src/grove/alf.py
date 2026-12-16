@@ -114,6 +114,8 @@ def configs(folder: Path) -> list[Config]:
             data = tomllib.loads(p.read_text(encoding="utf-8"))
         except (OSError, tomllib.TOMLDecodeError):
             data = {}
+        if "template" in data:
+            continue  # a one-click's or a deploy button's file: Alf deploys those from its page, not alf deploy
         found.append(Config(p, str(data.get("project", "")), str(data.get("organization", ""))))
     return found
 

@@ -702,6 +702,38 @@ h3 {
   font-size: 14px;
   color: var(--faint);
 }
+.away-deploy {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin: 26px 0 4px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.away-deploy a {
+  display: block;
+  border-radius: 8px;
+  transition: transform 0.25s var(--ease), box-shadow 0.25s var(--ease);
+}
+.away-deploy a:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 24px rgba(167, 139, 250, 0.18);
+}
+.away-deploy a:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 3px;
+}
+.away-deploy img {
+  display: block;
+}
+.away-deploy code {
+  font: 14px var(--mono);
+  color: var(--fg);
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+}
 .away-term .rows {
   min-height: 0;
 }

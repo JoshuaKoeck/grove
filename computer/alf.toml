@@ -1,0 +1,59 @@
+# grove on an Alf computer: what the "Deploy on Alf" button in grove's README makes.
+# A Linux computer of your own that stays on. The first `alf ssh` into it asks which repository,
+# signs it in to GitHub, clones the repository and starts grove in tmux; later logins open grove again.
+# Alf reads this file from the button: https://runalf.com/docs/one-click#deploy-buttons
+
+project = "grove-computer"   # the new project's suggested name
+
+[template]
+name = "grove"
+description = "grove on a Linux computer of your own that stays on: your coding agents work through their queues with your laptop shut, and you check in from anywhere."
+after = """
+## Open grove
+
+```
+alf ssh grove
+```
+
+The first time, grove asks which repository to work on (unless you gave one here), signs the computer in to GitHub so it can clone and push, and starts in tmux. It offers to install your coding agent.
+
+1. Leave it running with `ctrl+b`, then `d`. That gives you the computer's shell.
+2. `alf ssh grove` again, from any computer, brings grove back.
+
+> Copying over SSH goes through your terminal: grove says what yours needs, and **F7** lets your terminal select instead.
+"""
+
+[template.inputs.REPO]
+label = "Repository to work on (an https address, or you/app on GitHub). Empty: grove asks at the first login"
+required = false
+
+[computers.grove]
+system = "claude"   # Debian 12 with git, Python and Node 22
+size = "m"          # 1 GB, 1 core; more in the dashboard (Size) or with alf computer resize
+idle = "never"      # always on: that's the point
+install = '''
+set -e
+sudo apt-get update -qq
+sudo apt-get install -y -qq tmux
+(type -p wget >/dev/null || (sudo apt-get update \
+  && sudo apt-get install -y wget)) \
+  && sudo mkdir -p -m 755 /etc/apt/keyrings \
+  && out=$(mktemp) \
+  && wget -nv -O$out https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+  && cat $out | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg > /dev/null \
+  && sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
+  && sudo apt-get update \
+  && sudo apt-get install -y gh
+curl -LsSf https://raw.githubusercontent.com/JoshuaKoeck/grove/main/install.sh | sh
+cat >> ~/.bashrc <<'GROVE'
+
+# grove: each login opens grove, in tmux so it keeps running. ctrl+b d leaves it (and gives you this shell).
+if [ -z "${TMUX:-}" ] && [ "${GROVE_START:-1}" != 0 ] && [ -t 0 ] && [ -x "$HOME/.local/bin/grove" ]; then
+  GROVE_START=0 "$HOME/.local/bin/grove" _computer-start
+fi
+GROVE
+'''
+
+[computers.grove.env]
+GROVE_REPO = "${REPO}"   # what the form's Repository box had

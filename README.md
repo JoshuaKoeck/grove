@@ -8,6 +8,7 @@
 # grove
 
 [![CI](https://github.com/JoshuaKoeck/grove/actions/workflows/ci.yml/badge.svg)](https://github.com/JoshuaKoeck/grove/actions/workflows/ci.yml)
+[![Deploy on Alf](https://runalf.com/deploy-button.svg)](https://runalf.com/deploy?url=https://github.com/JoshuaKoeck/grove/blob/main/computer/alf.toml)
 
 A mouse-friendly terminal app for working with coding agents across git worktrees.
 
@@ -141,6 +142,20 @@ An [Alf computer](https://runalf.com/docs/computers) is a Linux machine of your 
 
 grove on the computer offers to install the agent it needs, like anywhere else. Its **✕** hides the card for good (`alf_ad = false` in config.toml); it never shows on an Alf computer itself.
 
+### Or with the button
+
+No grove on this computer yet? **Deploy on Alf** makes the same computer from your browser:
+
+[![Deploy on Alf](https://runalf.com/deploy-button.svg)](https://runalf.com/deploy?url=https://github.com/JoshuaKoeck/grove/blob/main/computer/alf.toml)
+
+Alf shows what [`computer/alf.toml`](computer/alf.toml) sets up and what it costs a month, and asks for the repository to work on (or leave it empty). The computer, `grove`, is size m (1 GB, 1 core), always on, in a new project. Making it installs tmux, the GitHub CLI and grove, and has every login open grove. Then, in your terminal:
+
+```
+alf ssh grove
+```
+
+The first time, grove asks for the repository if the form had none, signs the computer in to GitHub, clones it and starts in tmux. `ctrl+b` then `d` leaves it running and gives you the computer's shell; `alf ssh grove` brings it back from anywhere. grove's **▟▙ Deploy** leaves files like this one out: Alf deploys them from the button's page.
+
 ## Copying, over SSH too
 
 grove puts what you copy on the clipboard every way it can: your terminal's (OSC 52, which reaches the computer in front of you over SSH, through GNU screen too), tmux's (`tmux load-buffer -w`, which tmux passes on to your terminal), and the computer grove runs on (`pbcopy`, `clip`, `wl-copy`, `xclip`).
@@ -245,7 +260,8 @@ src/grove/
   update.py       is there a newer grove, and installing it (_build.py: the installed commit)
   term.py         a program on a pseudo-terminal, its screen kept by pyte (the terminal panel)
   alf.py          deploying with Alf's CLI
-  computer.py     grove on an Alf computer: making it, and the setup that runs there (grove _computer)
+  computer.py     grove on an Alf computer: making it, and the setup that runs there (grove _computer,
+                  and grove _computer-start at each login on one from the button)
   tools.py        the CLIs grove runs: found, installed, signed in
   tui/terminal.py the terminal panel widget: drawing, keys, paste, mouse, scrollback
   tui/deploy.py   the Alf logo and the deploy dialog
@@ -258,4 +274,6 @@ src/grove/
   ci.py           grove ci-wait
   tui/            the Textual app: app.py, screens.py, widgets.py, app.tcss
 tests/            queue logic, background runner, and UI flows (headless)
+computer/alf.toml the computer the Deploy on Alf button makes
+site/             the website (an alf.toml of its own)
 ```

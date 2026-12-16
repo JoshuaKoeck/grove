@@ -123,6 +123,10 @@ def main(argv: list[str] | None = None) -> int:
         from . import computer
 
         return computer.main(argv[1:])
+    if cmd == "_computer-start":
+        from . import computer
+
+        return computer.start(argv[1:])
     if cmd == "_approve":
         from . import approvals
 
