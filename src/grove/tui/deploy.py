@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import NamedTuple
 
 from rich.text import Text
 from textual import on, work
@@ -74,8 +75,18 @@ def mark(word: str = "alf") -> Text:
     return Text.assemble(("▟▙", "bold #a78bfa"), (f" {word}", "bold"))
 
 
-class DeployScreen(ModalScreen[tuple[Path, list[str], str] | None]):
-    """Pick what and how to deploy. Returns (folder, command, label) for the terminal panel."""
+class Run(NamedTuple):
+    """What the dialog asks grove to run in the terminal panel."""
+
+    folder: Path
+    argv: list[str]
+    label: str
+    kind: str = "deploy"  # deploy, launch, or setup (installing the CLI or signing it in)
+
+
+class DeployScreen(ModalScreen[Run | None]):
+    """Pick what and how to deploy. With no CLI yet it offers to install it, signed out to sign in,
+    and with no alf.toml to launch the app on Alf."""
 
     def __init__(self, folder: Path, label: str, mode: str = "live") -> None:
         super().__init__()
@@ -83,6 +94,7 @@ class DeployScreen(ModalScreen[tuple[Path, list[str], str] | None]):
         self.folder_label = label
         self.start_mode = mode
         self.configs = alf.configs(folder)
+        self.state = "install" if alf.cli() is None else "deploy" if self.configs else "launch"
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog", classes="wide deploy-dialog"):
@@ -91,14 +103,11 @@ class DeployScreen(ModalScreen[tuple[Path, list[str], str] | None]):
                 with Vertical(id="deploy-title"):
                     yield Label("Deploy to Alf", classes="title")
                     yield Static(Text(f"from {self.folder_label}", style=MUTED))
-            if not self.configs:
-                yield Static(
-                    f"There's no alf.toml in {self.folder_label} yet. Launching puts it on Alf: a project, "
-                    "its databases, an alf.toml beside the code, and its first deploy. alf asks what it needs.",
-                    classes="message",
-                )
+            if self.state != "deploy":
+                yield Static(self._message(), classes="message", id="alf-message-text")
                 with Horizontal(classes="buttons"):
-                    yield Button("Launch on Alf", id="alf-launch", variant="primary")
+                    button = {"install": "Install alf", "login": "Sign in", "launch": "Launch on Alf"}[self.state]
+                    yield Button(button, id=f"alf-{self.state}", variant="primary")
                     yield Button("Cancel", id="cancel")
                 return
             if len(self.configs) > 1:
@@ -125,6 +134,20 @@ class DeployScreen(ModalScreen[tuple[Path, list[str], str] | None]):
                 yield Button("Dashboard ↗", id="alf-dashboard", tooltip="Where candidates are promoted or discarded")
                 yield Button("Cancel", id="cancel")
 
+    def _message(self) -> str:
+        if self.state == "install":
+            return (
+                "Deploying uses Alf's command-line tool, which isn't on this computer yet. Install alf runs "
+                "Alf's installer from runalf.com (no sudo needed), then signs you in through your browser. "
+                "It runs in the panel below, and this comes back when it's done."
+            )
+        if self.state == "login":
+            return "alf isn't signed in on this computer. Sign in opens your browser to approve it."
+        return (
+            f"There's no alf.toml in {self.folder_label} yet. Launching puts it on Alf: a project, "
+            "its databases, an alf.toml beside the code, and its first deploy. alf asks what it needs."
+        )
+
     def _app_name(self, c: alf.Config) -> str:
         try:
             where = c.path.relative_to(self.folder).as_posix()
@@ -137,11 +160,26 @@ class DeployScreen(ModalScreen[tuple[Path, list[str], str] | None]):
         return git.slugify(branch.split("/")[-1])[:30] or "preview"
 
     def on_mount(self) -> None:
-        if self.configs:
+        self._ready()
+        if self.state != "install":
+            self._check_signed_in()
+
+    def _ready(self) -> None:
+        if self.state == "deploy":
             self._mode_changed()
-            self.query_one("#alf-deploy", Button).focus()
-        else:
-            self.query_one("#alf-launch", Button).focus()
+        self.query_one(f"#alf-{self.state}", Button).focus()
+
+    @work(thread=True, exit_on_error=False)
+    def _check_signed_in(self) -> None:
+        if alf.signed_in() is False:
+            self.app.call_from_thread(self._show_login)
+
+    async def _show_login(self) -> None:
+        if not self.is_attached:
+            return
+        self.state = "login"
+        await self.recompose()
+        self._ready()
 
     def _mode(self) -> str:
         pressed = self.query_one("#alf-mode", RadioSet).pressed_button
@@ -165,11 +203,19 @@ class DeployScreen(ModalScreen[tuple[Path, list[str], str] | None]):
         preview = self.query_one("#alf-preview", Input).value.strip() or "preview"
         argv = alf.deploy_argv(mode, self.query_one("#alf-message", Input).value, preview)
         what = {"live": "", "plan": " (plan)", "candidate": " (candidate)", "preview": f" (preview {preview})"}[mode]
-        self.dismiss((cfg.folder, argv, f"alf deploy · {cfg.project or cfg.folder.name}{what}"))
+        self.dismiss(Run(cfg.folder, argv, f"alf deploy · {cfg.project or cfg.folder.name}{what}"))
 
     @on(Button.Pressed, "#alf-launch")
     def _launch(self) -> None:
-        self.dismiss((self.folder, alf.launch_argv(), f"alf launch · {self.folder_label}"))
+        self.dismiss(Run(self.folder, alf.launch_argv(), f"alf launch · {self.folder_label}", "launch"))
+
+    @on(Button.Pressed, "#alf-install")
+    def _install(self) -> None:
+        self.dismiss(Run(self.folder, alf.install_argv(), "Installing alf", "setup"))
+
+    @on(Button.Pressed, "#alf-login")
+    def _login(self) -> None:
+        self.dismiss(Run(self.folder, [alf.cli() or "alf", "login"], "Signing alf in", "setup"))
 
     @on(Button.Pressed, "#alf-dashboard")
     def _dashboard(self) -> None:

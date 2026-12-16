@@ -7,6 +7,7 @@ would in a terminal.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import tomllib
@@ -14,6 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DASHBOARD = "https://runalf.com/app"
+INSTALL_SH = "https://runalf.com/cli.sh"
+INSTALL_PS1 = "https://runalf.com/cli.ps1"
 
 MODES = {
     "live": ("Live", "Build it and put it live."),
@@ -23,8 +26,53 @@ MODES = {
 }  # fmt: skip
 
 
+def install_dirs() -> list[Path]:
+    """Where Alf's installer puts the CLI, so grove finds it before that folder is on the PATH."""
+    dirs = [Path(os.environ["SMARTALFRED_INSTALL_DIR"])] if os.environ.get("SMARTALFRED_INSTALL_DIR") else []
+    if os.name == "nt":
+        local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return dirs + [Path(local) / "Programs" / "smartalfred"]
+    return dirs + [Path("/usr/local/bin"), Path.home() / ".local" / "bin"]
+
+
 def cli() -> str | None:
-    return shutil.which("alf") or shutil.which("smartalfred")
+    """Alf's CLI: smartalfred, or alf, its short name."""
+    found = shutil.which("smartalfred") or shutil.which("alf")
+    if found:
+        return found
+    exe = "smartalfred.exe" if os.name == "nt" else "smartalfred"
+    for d in install_dirs():
+        if (d / exe).is_file() and os.access(d / exe, os.X_OK):
+            return str(d / exe)
+    return None
+
+
+def install_argv() -> list[str]:
+    """Alf's own installer, then `login` (you approve it in your browser). No sudo or admin needed."""
+    if os.name == "nt":
+        script = (
+            f"irm {INSTALL_PS1} | iex; "
+            "$d = if ($env:SMARTALFRED_INSTALL_DIR) { $env:SMARTALFRED_INSTALL_DIR } "
+            "else { Join-Path $env:LOCALAPPDATA 'Programs\\smartalfred' }; "
+            "$e = Join-Path $d 'smartalfred.exe'; if (Test-Path $e) { & $e login }"
+        )
+        return ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script]
+    fetch = f"if command -v curl >/dev/null 2>&1; then curl -fsSL {INSTALL_SH}; else wget -qO- {INSTALL_SH}; fi"
+    return ["sh", "-c", f"{{ {fetch}; }} | sh -s login"]  # the script runs `smartalfred login` once it's in
+
+
+def signed_in() -> bool | None:
+    """Is the CLI signed in on this computer? None when it can't tell (no CLI, offline, slow)."""
+    exe = cli()
+    if not exe:
+        return None
+    try:
+        r = subprocess.run([exe, "whoami"], capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if r.returncode == 0:
+        return True
+    return False if "not signed in" in (r.stdout + r.stderr).lower() else None
 
 
 @dataclass

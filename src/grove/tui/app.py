@@ -16,6 +16,7 @@ from textual.actions import SkipAction
 from textual.app import App, ComposeResult, SuspendNotSupported
 from textual.binding import Binding
 from textual.css.query import NoMatches
+from textual.screen import ModalScreen
 from textual.containers import Horizontal, ItemGrid, Vertical, VerticalScroll
 from textual.widgets import (
     Button,
@@ -49,7 +50,7 @@ from .screens import (
 from .theme import BRAND, ERROR, ERROR_BG, FAINT, GROVE_THEME, MUTED, NEUTRAL_BG, PRIMARY, PRIMARY_BG, RUNNING_BG, STAR
 from .theme import RUNNING as AMBER
 from .splash import SplashScreen
-from .deploy import DeployScreen, mark as alf_mark
+from .deploy import DeployScreen, Run, mark as alf_mark
 from .terminal import TerminalView
 from .widgets import PIN, ChatRow, TaskItem, WorktreeItem, WtCard, WtView, pill
 
@@ -78,6 +79,9 @@ class Hint(Static):
 
     def on_click(self) -> None:
         self.app.action_settings()  # type: ignore[attr-defined]
+
+
+ALF_SETUP = "alf-setup"  # the terminal session installing alf or signing it in
 
 
 class GroveApp(App[None]):
@@ -111,6 +115,7 @@ class GroveApp(App[None]):
         self.terms: dict[str, TerminalView] = {}
         self.term_current: str | None = None
         self._term_n = 0
+        self._alf_after_setup: Path | None = None  # the folder to deploy once alf is set up
         self._chat_sig: object = None
         self.wts: list[git.Worktree] = []
         self.states: dict[Path, WtState] = {}
@@ -266,8 +271,6 @@ class GroveApp(App[None]):
         if running:
             self.notify(f"{running} queue(s) already running in the background", timeout=4)
         self.query_one("#btn-update").display = False
-        self.query_one("#btn-alf").display = alf.cli() is not None
-        self.query_one("#btn-deploy").display = alf.cli() is not None
         if self.settings.check_updates:
             self.check_updates()
             self.set_interval(update.CHECK_EVERY, self.check_updates)
@@ -311,19 +314,28 @@ class GroveApp(App[None]):
     def action_deploy(self) -> None:
         """Deploy the checkout on screen: the worktree open, else the main one."""
         on_detail = self.query_one("#main", ContentSwitcher).current == "detail"
-        folder = self.current if on_detail and self.current else self.repo.root
+        self.deploy_from(self.current if on_detail and self.current else self.repo.root)
+
+    def deploy_from(self, folder: Path) -> None:
         main = folder == self.repo.root
         label = f"{folder.name} (main checkout)" if main else f"the worktree {folder.name}"
 
-        def done(result: tuple[Path, list[str], str] | None) -> None:
-            if result:
-                where, argv, title = result
-                self.open_interactive(argv, where, title, f"alf:{where}")
+        def done(result: Run | None) -> None:
+            if result is None:
+                return
+            if result.kind == "setup":  # installing alf or signing it in: then back to this dialog
+                self._alf_after_setup = folder
+                self.open_interactive(result.argv, result.folder, result.label, ALF_SETUP)
+            else:
+                self.open_interactive(result.argv, result.folder, result.label, f"alf:{result.folder}")
 
+        setup = self.terms.get(ALF_SETUP)
         running = next((k for k, v in self.terms.items() if k.startswith(f"alf:{folder}") and v.alive), None)
+        if setup is not None and setup.alive:
+            running = ALF_SETUP
         if running:
             self.show_term(running)
-            self.notify("A deploy from here is still running", timeout=3)
+            self.notify("Still running", timeout=3)
             return
         self.push_screen(DeployScreen(folder, label, mode="live" if main else "preview"), done)
 
@@ -933,6 +945,12 @@ class GroveApp(App[None]):
     def _term_exited(self, event: TerminalView.Exited) -> None:
         if event.view.key == self.term_current:
             self._term_head()
+        if event.view.key == ALF_SETUP and self._alf_after_setup is not None:
+            folder, self._alf_after_setup = self._alf_after_setup, None
+            if alf.cli() is None:
+                self.notify("alf didn't install: its installer says why, in the panel", severity="error", timeout=8)
+            elif not isinstance(self.screen, ModalScreen):
+                self.deploy_from(folder)
         self._chat_sig = None
         self.call_later(self.tick)
 

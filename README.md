@@ -68,6 +68,7 @@ The first time, grove asks which coding agent you use. After that:
 | Shell / editor in the worktree | **$ Shell** · **✎ Editor** | `t` `e` |
 | Deploy to Alf | **▟▙ alf** (top bar) · **▟▙ Deploy** (a worktree) | |
 | Leave the terminal panel | click outside it | ctrl+] |
+| Copy from the terminal panel | drag over it (double click: a word, triple: the line) | |
 | Pin to the top | **📌 Pin** | `P` |
 | Default tasks, default agent | **⚙ Settings** | `s` |
 
@@ -101,20 +102,25 @@ Chats, **Open …** in a worktree, **Shell** and terminal editors open in a pane
 - Every key goes to the program while the panel has focus, including ctrl+c, ctrl+p and ctrl+q. Click outside it or press **ctrl+]** to get back to grove.
 - Sessions keep running when you open something else. A green dot on a chat (and **● Claude Code** on a worktree's button) means it's still going; click it to come back.
 - Scroll up for earlier output. Full-screen programs get the wheel as they would in a terminal.
+- **Drag to select** text and it's copied when you let go. A double click takes a word (a whole path or link), a triple click the line. In a program that uses the mouse itself, hold shift while dragging.
 - **■ Stop** ends the program, **↻ Restart** starts it again (a chat picks its conversation back up), **✕ Close** ends it and closes the page. Quitting grove ends them all, after asking.
 
 Prefer the agent in your own terminal? Set `open_mode` in config.toml (below).
 
 ## Deploy to Alf
 
-With [Alf's CLI](https://runalf.com/docs/cli) installed, **▟▙ alf** in the top bar deploys the checkout on screen, and **▟▙ Deploy** in a worktree deploys that worktree: its branch, with uncommitted changes. grove finds the app's `alf.toml` (asking which, if there are several) and runs `alf deploy` in the terminal panel, so you see the build and can answer alf's questions.
+**▟▙ alf** in the top bar deploys the checkout on screen, and **▟▙ Deploy** in a worktree deploys that worktree: its branch, with uncommitted changes. grove finds the app's `alf.toml` (asking which, if there are several) and runs `alf deploy` in the terminal panel, so you see the build and can answer alf's questions.
 
 - **Live**: build it and put it live.
 - **Candidate**: start the new version beside the live one (`--candidate`). Try it, then promote or discard it in the dashboard (**Dashboard ↗**).
 - **Preview**: a copy of the project with its own address (`--preview`), named after the branch. This is the default for a worktree.
 - **Plan only**: show what a deploy would change, and stop.
 
-With no `alf.toml` yet, grove offers **Launch on Alf** (`alf launch`).
+The first time, grove sets things up for you:
+
+- **No Alf CLI yet**: **Install alf** runs [Alf's installer](https://runalf.com/docs/cli) (`curl -fsSL https://runalf.com/cli.sh | sh`, or `cli.ps1` on Windows; no sudo or admin) and signs you in through your browser, then the deploy dialog comes back. grove finds the CLI where the installer put it, even before that folder is on your PATH.
+- **Signed out**: **Sign in** runs `alf login`.
+- **No `alf.toml` yet**: **Launch on Alf** (`alf launch`) creates the project and deploys it the first time.
 
 ## How the queue runs
 

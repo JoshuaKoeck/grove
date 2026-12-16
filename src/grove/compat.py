@@ -203,3 +203,28 @@ def notify(title: str, message: str) -> None:
             subprocess.run(["notify-send", title, message], timeout=5, capture_output=True)
     except (OSError, subprocess.TimeoutExpired):
         pass
+
+
+def copy_text(text: str) -> bool:
+    """Put text on the system clipboard with the platform's own tool. False if there's none to use.
+
+    Over SSH this is the other computer's clipboard, so it's left to the terminal (OSC 52) there.
+    """
+    if os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY"):
+        return False
+    if sys.platform == "darwin":
+        argv, data = ["pbcopy"], text.encode("utf-8")
+    elif IS_WINDOWS:
+        argv, data = ["clip"], text.encode("utf-16")  # with its byte-order mark, clip takes it as Unicode
+    elif os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-copy"):
+        argv, data = ["wl-copy"], text.encode("utf-8")
+    elif os.environ.get("DISPLAY") and shutil.which("xclip"):
+        argv, data = ["xclip", "-selection", "clipboard"], text.encode("utf-8")
+    elif os.environ.get("DISPLAY") and shutil.which("xsel"):
+        argv, data = ["xsel", "--clipboard", "--input"], text.encode("utf-8")
+    else:
+        return False
+    try:
+        return subprocess.run(argv, input=data, capture_output=True, timeout=3).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False

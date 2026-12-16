@@ -1,8 +1,12 @@
 import subprocess
+import sys
 import time
+import types
 
-from grove import actions, alf, config, git
-from grove.tui.app import GroveApp
+import pytest
+
+from grove import actions, alf, config, git, term
+from grove.tui.app import ALF_SETUP, GroveApp
 from grove.tui.deploy import LOGO, DeployScreen, logo
 
 
@@ -52,6 +56,7 @@ def test_finds_alf_toml_and_builds_commands(env):
 async def test_deploy_a_worktree_to_its_own_preview(env, monkeypatch):
     add_alf_toml(env.root)
     monkeypatch.setattr(alf, "cli", lambda: "alf")
+    monkeypatch.setattr(alf, "signed_in", lambda: True)
     repo = git.find_repo(env.root)
     wt = actions.create_worktree(repo, config.load_settings(), "login page", "main", "fake", [])
     app = GroveApp(repo)
@@ -70,9 +75,55 @@ async def test_deploy_a_worktree_to_its_own_preview(env, monkeypatch):
     assert cwd == wt / "app" and key == f"alf:{wt / 'app'}"
 
 
-async def test_no_alf_no_buttons(env, monkeypatch):
-    monkeypatch.setattr(alf, "cli", lambda: None)
+def test_finds_the_cli_where_its_installer_puts_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(alf, "shutil", types.SimpleNamespace(which=lambda name: None))  # not on the PATH
+    monkeypatch.setenv("SMARTALFRED_INSTALL_DIR", str(tmp_path))
+    assert alf.install_dirs()[0] == tmp_path  # where it was told to go, before the usual places
+    exe = tmp_path / ("smartalfred.exe" if sys.platform == "win32" else "smartalfred")
+    exe.write_text("#!/bin/sh\n")
+    exe.chmod(0o755)
+    assert alf.cli() == str(exe)
+    assert "login" in alf.install_argv()[-1]
+
+
+async def test_signed_out_offers_to_sign_in(env, monkeypatch):
+    add_alf_toml(env.root)
+    monkeypatch.setattr(alf, "cli", lambda: "alf")
+    monkeypatch.setattr(alf, "signed_in", lambda: False)
+    app = GroveApp(git.find_repo(env.root))
+    ran = []
+    app.open_interactive = lambda argv, cwd, label, key=None: ran.append((argv, key))  # type: ignore[method-assign]
+    async with app.run_test(size=(140, 40)) as pilot:
+        await pilot.pause(0.5)
+        await click(pilot, "#btn-alf")
+        await click(pilot, "#alf-login")
+        assert await wait_for(pilot, lambda: bool(ran))
+    assert ran == [(["alf", "login"], ALF_SETUP)]
+
+
+@pytest.mark.skipif(not term.supported(), reason="no pseudo-terminal support here")
+async def test_without_alf_it_installs_it_then_carries_on(env, tmp_path, monkeypatch):
+    """The button's there with no alf installed; Install alf runs the installer in the panel, then the dialog is back."""
+    add_alf_toml(env.root)
+    bin_dir = tmp_path / "bin"
+    monkeypatch.setattr(alf, "shutil", types.SimpleNamespace(which=lambda name: None))
+    monkeypatch.setattr(alf, "install_dirs", lambda: [bin_dir])
+    monkeypatch.setattr(alf, "signed_in", lambda: True)
+    exe = bin_dir / ("smartalfred.exe" if sys.platform == "win32" else "smartalfred")
+    installer = (
+        "import os, pathlib; p = pathlib.Path(%r); p.parent.mkdir(parents=True); "
+        "p.write_text('#!/bin/sh\\n'); os.chmod(p, 0o755); print('Installed', flush=True)" % str(exe)
+    )
+    monkeypatch.setattr(alf, "install_argv", lambda: [sys.executable, "-c", installer])
     app = GroveApp(git.find_repo(env.root))
     async with app.run_test(size=(140, 40)) as pilot:
         await pilot.pause(0.5)
-        assert not app.query_one("#btn-alf").display and not app.query_one("#btn-deploy").display
+        assert app.query_one("#btn-alf").display
+        await click(pilot, "#btn-alf")
+        assert await wait_for(pilot, lambda: isinstance(app.screen, DeployScreen))
+        assert app.screen.state == "install"
+        await click(pilot, "#alf-install")
+        assert await wait_for(pilot, lambda: ALF_SETUP in app.terms)
+        assert await wait_for(pilot, lambda: isinstance(app.screen, DeployScreen), timeout=20)
+        assert app.screen.state == "deploy"
+        assert exe.exists() and "Installed" in app.terms[ALF_SETUP].session.text()

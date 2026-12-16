@@ -12,7 +12,7 @@ from textual.message import Message
 from textual.strip import Strip
 from textual.widget import Widget
 
-from .. import term
+from .. import compat, term
 
 ANSI = {
     "black": 0, "red": 1, "green": 2, "brown": 3, "yellow": 3, "blue": 4, "magenta": 5, "cyan": 6, "white": 7,
@@ -48,6 +48,8 @@ def style_of(ch) -> Style:
 
 
 CURSOR = Style(reverse=True)
+SELECTED = Style(bgcolor="#34508A", color="#FFFFFF", reverse=False)
+WORD = set("-_./~:@%+=?&#")  # with letters and digits: what a double click takes, so paths and links come whole
 
 KEYS = {
     "enter": "\r", "tab": "\t", "shift+tab": "\x1b[Z", "backspace": "\x7f", "ctrl+h": "\x7f", "escape": "\x1b",
@@ -84,8 +86,23 @@ def key_bytes(key: str, character: str | None, app_cursor: bool) -> str | None:
     return None
 
 
+def _row(screen, line: int):
+    """A line of history (from the oldest) or, past those, of the screen. None outside both."""
+    history = screen.history.top
+    if 0 <= line < len(history):
+        return history[line]
+    y = line - len(history)
+    return screen.buffer[y] if 0 <= y < screen.lines else None
+
+
 class TerminalView(Widget, can_focus=True):
-    """Shows one Session. It starts the program once it knows its size."""
+    """Shows one Session. It starts the program once it knows its size.
+
+    Dragging selects text and copies it; a double click takes a word, a triple click the line. A program
+    that uses the mouse itself gets it, unless shift (or alt) is held.
+    """
+
+    ALLOW_SELECT = False  # Textual's own selection doesn't know this screen; the panel has its own
 
     DEFAULT_CSS = """
     TerminalView { width: 1fr; height: 1fr; background: $background; color: $foreground; }
@@ -111,6 +128,10 @@ class TerminalView(Widget, can_focus=True):
         self._dirty = threading.Event()
         self._cache: dict[int, Strip] = {}
         self.error = ""
+        # The selection, as (row, column) of its two ends. Rows count from the oldest line of history,
+        # so it stays on its text while the view scrolls. The end cell is in it.
+        self.sel: tuple[tuple[int, int], tuple[int, int]] | None = None
+        self._drag: tuple[int, int] | None = None  # where the button went down
 
     # ------------------------------------------------------------ the program
 
@@ -127,6 +148,7 @@ class TerminalView(Widget, can_focus=True):
             self._start(rows, cols)
         elif self.session is not None:
             self.session.resize(rows, cols)
+        self.sel = None
         self._cache.clear()
         self.refresh()
 
@@ -175,25 +197,33 @@ class TerminalView(Widget, can_focus=True):
         s = self.session
         with s.lock:
             screen = s.screen
-            history = screen.history.top
+            line = len(screen.history.top) - self.back + y  # in the selection's numbering
             show_cursor = self.has_focus and not self.back and not screen.cursor.hidden
-            if self.back:
-                first = len(history) - self.back
-                i = first + y
-                row = history[i] if 0 <= i < len(history) else screen.buffer[i - len(history)] if i >= 0 else None
-                cursor_x = None
-            else:
-                cursor_here = show_cursor and y == screen.cursor.y
-                if not cursor_here and y in self._cache:
-                    return self._cache[y]
-                row = screen.buffer[y] if y < screen.lines else None
-                cursor_x = screen.cursor.x if cursor_here else None
-            columns = screen.columns
-            strip = self._strip(row, columns, cursor_x).extend_cell_length(width).crop(0, width)
-        strip = strip.apply_style(self.rich_style)
-        if not self.back and cursor_x is None:
-            self._cache[y] = strip
+            cursor_x = screen.cursor.x if show_cursor and y == screen.cursor.y else None
+            strip = None if self.back or cursor_x is not None else self._cache.get(y)
+            if strip is None:
+                row = _row(screen, line)
+                strip = self._strip(row, screen.columns, cursor_x).extend_cell_length(width).crop(0, width)
+                strip = strip.apply_style(self.rich_style)
+                if not self.back and cursor_x is None:
+                    self._cache[y] = strip
+            span = self._span(line, screen.columns)
+        if span:
+            x0, x1 = span
+            mid = Strip([Segment(t, (st or Style()) + SELECTED, c) for t, st, c in strip.crop(x0, x1)])
+            strip = Strip.join([strip.crop(0, x0), mid, strip.crop(x1, width)])
         return strip
+
+    def _span(self, line: int, columns: int) -> tuple[int, int] | None:
+        """The columns [x0, x1) of this line that are selected."""
+        if not self.sel:
+            return None
+        (r0, c0), (r1, c1) = sorted(self.sel)
+        if not r0 <= line <= r1:
+            return None
+        x0 = c0 if line == r0 else 0
+        x1 = c1 + 1 if line == r1 else columns
+        return (x0, x1) if x1 > x0 else None
 
     def _strip(self, row, columns: int, cursor_x: int | None) -> Strip:
         if row is None:
@@ -239,6 +269,7 @@ class TerminalView(Widget, can_focus=True):
             return
         if self.session is None or not self.session.alive:
             return
+        self._unselect()
         data = key_bytes(event.key, event.character, self.session.mode(term.CURSOR_KEYS))
         if data:
             self._to_bottom()
@@ -249,6 +280,7 @@ class TerminalView(Widget, can_focus=True):
         if self.session is None or not self.session.alive:
             return
         text = event.text.replace("\r\n", "\n")
+        self._unselect()
         self._to_bottom()
         if self.session.mode(term.BRACKETED_PASTE):
             self.session.write(f"\x1b[200~{text}\x1b[201~")
@@ -275,21 +307,125 @@ class TerminalView(Widget, can_focus=True):
             b = 3 if release else button + mods
             self.session.write(f"\x1b[M{chr(32 + b)}{chr(32 + min(x, 223))}{chr(32 + min(y, 223))}")
 
+    def _for_program(self, event: events.MouseEvent) -> bool:
+        """Does this click go to the program? Yes when it uses the mouse, unless shift or alt is held."""
+        return self._mouse_mode() and not (event.shift or event.meta)
+
     def on_mouse_down(self, event: events.MouseDown) -> None:
         self.focus()
-        if self._mouse_mode():
+        if self._for_program(event):
             event.stop()
             self._send_mouse(max(event.button - 1, 0), event)
+        elif event.button == 1 and self.session is not None:
+            event.stop()
+            self._unselect()
+            self._drag = self._point(event)
+            self.capture_mouse()
 
     def on_mouse_up(self, event: events.MouseUp) -> None:
-        if self._mouse_mode():
+        if self._drag is not None:
+            event.stop()
+            self._drag = None
+            self.release_mouse()
+            if self.sel:
+                self._copy()
+        elif self._for_program(event):
             event.stop()
             self._send_mouse(max(event.button - 1, 0), event, release=True)
 
     def on_mouse_move(self, event: events.MouseMove) -> None:
+        if self._drag is not None:
+            if not event.button:  # let go somewhere grove didn't see
+                self._drag = None
+                self.release_mouse()
+                if self.sel:
+                    self._copy()
+                return
+            self._scroll_while_dragging(event.y)
+            end = self._point(event)
+            self.sel = (self._drag, end) if end != self._drag else None
+            self.refresh()
+            return
         s = self.session
         if s and s.alive and event.button and any(s.mode(m) for m in term.MOUSE_DRAG):
             self._send_mouse(32 + max(event.button - 1, 0), event)
+
+    def on_click(self, event: events.Click) -> None:
+        if self.session is None or self._for_program(event) or event.chain < 2:
+            return
+        event.stop()
+        line, x = self._point(event)
+        s = self.session
+        with s.lock:
+            row, columns = _row(s.screen, line), s.screen.columns
+        if row is None:
+            return
+        if event.chain == 2:
+            word = lambda i: row[i].data == "" or row[i].data.isalnum() or row[i].data in WORD  # noqa: E731
+            if not word(x):
+                return
+            x0, x1 = x, x
+            while x0 > 0 and word(x0 - 1):
+                x0 -= 1
+            while x1 < columns - 1 and word(x1 + 1):
+                x1 += 1
+            self.sel = ((line, x0), (line, x1))
+        else:
+            self.sel = ((line, 0), (line, columns - 1))
+        self.refresh()
+        self._copy()
+
+    def _point(self, event: events.MouseEvent) -> tuple[int, int]:
+        """The cell under the mouse, in the selection's numbering (kept inside the view)."""
+        assert self.session is not None
+        with self.session.lock:
+            history, columns = len(self.session.screen.history.top), self.session.screen.columns
+        y = min(max(event.y, 0), max(self.size.height - 1, 0))
+        x = min(max(event.x, 0), columns - 1)
+        return (history - self.back + y, x)
+
+    def _scroll_while_dragging(self, y: int) -> None:
+        """Dragging past the top or bottom edge scrolls through the history."""
+        s = self.session
+        if s is None or s.screen.alt:
+            return
+        with s.lock:
+            most = len(s.screen.history.top)
+        back = self.back + 1 if y < 0 else self.back - 1 if y >= self.size.height else self.back
+        back = max(0, min(most, back))
+        if back != self.back:
+            self.back = back
+            self._cache.clear()
+
+    def _unselect(self) -> None:
+        if self.sel:
+            self.sel = None
+            self.refresh()
+
+    def selected_text(self) -> str:
+        if not self.sel or self.session is None:
+            return ""
+        (r0, c0), (r1, c1) = sorted(self.sel)
+        lines = []
+        with self.session.lock:
+            screen = self.session.screen
+            for r in range(r0, r1 + 1):
+                row = _row(screen, r)
+                if row is None:
+                    continue
+                x0 = c0 if r == r0 else 0
+                x1 = min(c1 + 1 if r == r1 else screen.columns, screen.columns)
+                lines.append("".join(row[x].data for x in range(x0, x1)).rstrip())
+        return "\n".join(lines)
+
+    def _copy(self) -> None:
+        text = self.selected_text()
+        if not text.strip():
+            return
+        self.app.copy_to_clipboard(text)  # the terminal's clipboard (OSC 52): works over SSH too
+        threading.Thread(target=compat.copy_text, args=(text,), daemon=True).start()
+        n = text.count("\n") + 1
+        self.notify(f"Copied {n} lines" if n > 1 else "Copied", timeout=1.5)
 
     def _wheel(self, up: bool, event: events.MouseEvent) -> None:
         event.stop()

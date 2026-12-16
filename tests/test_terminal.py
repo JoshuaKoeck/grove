@@ -3,7 +3,9 @@ import time
 
 import pytest
 
-from grove import git, term
+from textual import events
+
+from grove import compat, git, term
 from grove.tui.app import GroveApp
 from grove.tui.terminal import TerminalView, key_bytes
 
@@ -81,3 +83,31 @@ async def test_the_panel_takes_the_keys(env):
         await pilot.click("#term-close")
         assert await wait_for(pilot, lambda: "test:echo" not in app.terms)
         assert app.query_one("#main").current == "overview"
+
+
+TEXT = [sys.executable, "-c", "print('see /tmp/a-b.txt now'); print('second line', flush=True); input()"]
+
+
+async def test_select_and_copy(env, monkeypatch):
+    copied = []
+    monkeypatch.setattr(compat, "copy_text", lambda text: copied.append(text) or True)
+    app = GroveApp(git.find_repo(env.root))
+    async with app.run_test(size=(120, 36)) as pilot:
+        await pilot.pause(0.5)
+        app.open_interactive(TEXT, env.root, "text", "test:text")
+        view = app.terms["test:text"]
+        assert await wait_for(pilot, lambda: view.session is not None and "second line" in view.session.text())
+
+        await pilot.double_click(view, offset=(6, 0))  # a path comes whole
+        assert await wait_for(pilot, lambda: copied[-1:] == ["/tmp/a-b.txt"]), copied
+        await pilot.triple_click(view, offset=(3, 1))
+        assert await wait_for(pilot, lambda: copied[-1:] == ["second line"]), copied
+
+        await pilot.mouse_down(view, offset=(4, 0))  # a drag, from the path to "sec"
+        await pilot._post_mouse_events([events.MouseMove], view, offset=(2, 1), button=1)
+        await pilot.mouse_up(view, offset=(2, 1))
+        assert await wait_for(pilot, lambda: copied[-1:] == ["/tmp/a-b.txt now\nsec"]), copied
+        assert view.sel is not None
+
+        await pilot.press("x")  # typing clears it
+        assert view.sel is None

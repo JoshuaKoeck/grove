@@ -773,9 +773,11 @@ Click one to open it, + for another, ⋯ to rename, start over or remove one.
 
 Chats, Open, Shell and deploys run in a [b]terminal panel[/b] inside grove. Every key
 goes to the program there; click outside it or press ctrl+] to come back.
+Drag over its text to copy it (double click: a word, triple: the line).
 
 [b]▟▙ alf[/b] (top bar) and [b]▟▙ Deploy[/b] (a worktree) deploy to Alf: live, as a
-candidate, or to a preview of the worktree's own.
+candidate, or to a preview of the worktree's own. The first time, it installs
+Alf's CLI and signs you in.
 
 [b]↑ Update[/b] shows up top right when a newer grove is out.
 
