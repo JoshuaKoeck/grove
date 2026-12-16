@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import compat, git
+from . import approvals, compat, git
 from .config import DefaultTask, Settings, load_default_tasks, load_settings
 from .formatters import make_formatter
 from .store import DONE, FAILED, PENDING, RUNNING, SKIPPED, Store, Task, WtState, new_task
@@ -90,8 +90,10 @@ def prepare_next(st: WtState, defaults: list[DefaultTask]) -> Task | None:
         t = st.next_pending()
         if t is None:
             if st.needs_at_end:
-                st.needs_at_end = False
                 ends = [d for d in enabled if d.when == "at_end"]
+                if ends and st.hold:
+                    return None  # they wait for "Done adding"
+                st.needs_at_end = False
                 if ends:
                     st.tasks.extend(from_default(d) for d in ends)
                     continue
@@ -108,6 +110,7 @@ def prepare_next(st: WtState, defaults: list[DefaultTask]) -> Task | None:
 
 def record_result(st: WtState, task_id: str, code: int, output_tail: str, settings: Settings) -> str:
     """Update state after a task ends. Returns "ok", "stopped", "continue" or "halt"."""
+    st.asks = [a for a in st.asks if a.get("task") != task_id]  # nobody's waiting for those answers now
     t = st.task(task_id)
     if t is None:  # removed while it ran
         return "ok"
@@ -187,17 +190,24 @@ def _env(repo: git.Repo, wt_path: Path, st: WtState, task: Task, agent_key: str)
     return env
 
 
-def build_argv(template: str, prompt: str, stdin_token: str | None = None) -> list[str]:
-    """Split the template and put the prompt in place of {prompt}, as one argument.
+def build_argv(template: str, prompt: str, stdin_token: str | None = None, access: list[str] | None = None) -> list[str]:
+    """Split the template and put the prompt in place of {prompt}, as one argument, and the
+    access level's arguments in place of {access}.
 
     With stdin_token set, the prompt is sent on stdin instead and {prompt} becomes
     that token ("" drops it, codex wants "-").
     """
-    parts = shlex.split(template)
+    parts: list[str] = []
+    for p in shlex.split(template):
+        parts.extend(access or []) if p == "{access}" else parts.append(p)
     value = prompt if stdin_token is None else stdin_token
     if "{prompt}" not in parts:
         return parts + ([value] if value else [])
     return [value if p == "{prompt}" else p for p in parts if not (p == "{prompt}" and value == "")]
+
+
+def access_level(st: WtState, settings: Settings) -> str:
+    return st.access if st.access in ("ask", "auto", "all") else settings.default_access
 
 
 def tail(path: Path, lines: int = 120, chars: int = 8000) -> str:
@@ -216,9 +226,14 @@ def execute(
     log_path = store.log_path(wt_path, task.id)
     formatter = None
     stdin_text: str | None = None
+    extra: list[str] = []
     if task.kind == "prompt":
         template = agent.run_continue if st.session else agent.run
-        argv = compat.resolve_exe(build_argv(template, task.text))
+        level = access_level(st, settings) if agent.has_access else settings.default_access
+        access = shlex.split(agent.access.get(level, ""))
+        if agent.grove_prompts:
+            extra = approvals.claude_args(repo.root, wt_path, task.id)
+        argv = compat.resolve_exe(build_argv(template, task.text, access=access)) + extra
         formatter = make_formatter(agent.output)
         header = f"▶ {agent.label}{' (continuing conversation)' if st.session else ''}\n{task.text}\n"
         if compat.is_batch_file(argv[0]):
@@ -231,12 +246,14 @@ def execute(
                         "agent in config.toml, or install its .exe version.\n"
                     )
                 return 126
-            argv = compat.resolve_exe(build_argv(template, task.text, stdin_token=agent.stdin_prompt))
+            argv = compat.resolve_exe(build_argv(template, task.text, agent.stdin_prompt, access)) + extra
             stdin_text = task.text
     else:
         argv = compat.shell_argv(task.text)
         header = f"$ {task.text}\n"
     env = _env(repo, wt_path, st, task, agent.key)
+    if extra:
+        env["MCP_TOOL_TIMEOUT"] = str(7 * 24 * 3600 * 1000)  # a question waits for you as long as it takes
 
     with open(log_path, "a", buffering=1, encoding="utf-8") as log:
         if log.tell() > 0:
@@ -341,7 +358,9 @@ def run(repo_root: Path, wt_path: Path) -> int:
                 task = prepare_next(st, defaults)
                 if task is None:
                     if ran:
-                        st.last_event = "done"
+                        st.last_event = "waiting" if st.needs_at_end else "done"  # held end tasks
+                        if st.last_event == "waiting":
+                            outcome = "waiting"
                     break
                 if task.group == "user":
                     st.fixes = {}
@@ -366,6 +385,8 @@ def run(repo_root: Path, wt_path: Path) -> int:
             name = wt_path.name
             if outcome == "idle":
                 compat.notify("grove", f"✓ {name}: queue finished")
+            elif outcome == "waiting":
+                compat.notify("grove", f"✓ {name}: tasks done. Done adding runs the end tasks")
             elif outcome == "failed":
                 compat.notify("grove", f"✗ {name}: “{failed_title}” failed")
     return 0

@@ -228,3 +228,24 @@ def copy_text(text: str) -> bool:
         return subprocess.run(argv, input=data, capture_output=True, timeout=3).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
+
+
+def can_open_browser() -> bool:
+    """Is there a browser grove (or a tool it runs) can open here? Not over SSH, nor on Linux with no display."""
+    if os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY"):
+        return False
+    if sys.platform == "darwin" or IS_WINDOWS:
+        return True
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY") or os.environ.get("BROWSER"))
+
+
+def open_url(url: str) -> bool:
+    """Open a link in the browser. False when there's none to open it in (then show the link instead)."""
+    if not can_open_browser():
+        return False
+    import webbrowser
+
+    try:
+        return bool(webbrowser.open(url))
+    except Exception:
+        return False

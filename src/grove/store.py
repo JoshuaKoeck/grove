@@ -98,6 +98,10 @@ class WtState:
     stop_requested: bool = False
     fixes: dict[str, int] = field(default_factory=dict)
     last_event: str = ""
+    access: str = ""  # "" = the default_access setting
+    hold: bool = False  # end tasks wait for "Done adding"
+    asks: list[dict] = field(default_factory=list)  # the agent's open questions and permission prompts
+    allow: list[dict] = field(default_factory=list)  # "always allow" answers, for this worktree
     tasks: list[Task] = field(default_factory=list)
 
     def task(self, task_id: str) -> Task | None:

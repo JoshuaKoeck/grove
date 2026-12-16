@@ -17,6 +17,12 @@ def statuses(store, path):
     return [(t.title, t.status) for t in store.load(path).tasks]
 
 
+def done_adding(store, path):
+    """What the Done adding button does, minus starting a runner in the background."""
+    with store.edit(path) as st:
+        st.hold = False
+
+
 def test_defaults_wrap_each_prompt_and_run_at_end(env):
     env.tasks(
         """
@@ -53,6 +59,13 @@ def test_defaults_wrap_each_prompt_and_run_at_end(env):
     actions.add_task(repo, settings, path, "prompt", "second job", start=False)
     runner.run(repo.root, path)
 
+    # the end tasks wait while you may still be adding tasks
+    st = store.load(path)
+    assert st.hold and st.needs_at_end and st.last_event == "waiting"
+    assert [t for t, _ in statuses(store, path)][-1] == "commit"
+    done_adding(store, path)
+    runner.run(repo.root, path)
+
     assert statuses(store, path) == [
         ("setup", "done"),
         ("before", "done"),
@@ -69,10 +82,31 @@ def test_defaults_wrap_each_prompt_and_run_at_end(env):
     st = store.load(path)
     assert st.session and not st.needs_at_end and st.last_event == "done"
 
-    # adding more work later runs the end tasks again
+    # adding more work later holds them again, and Done adding runs them again
     actions.add_task(repo, settings, path, "prompt", "third job", start=False)
     runner.run(repo.root, path)
+    assert [t for t, _ in statuses(store, path)][-3:] == ["before", "third job", "commit"]
+    done_adding(store, path)
+    runner.run(repo.root, path)
     assert [t for t, _ in statuses(store, path)][-4:] == ["before", "third job", "commit", "push"]
+
+
+def test_without_wait_for_done_end_tasks_run_straight_away(env):
+    env.tasks(
+        """
+        [[task]]
+        name = "push"
+        when = "at_end"
+        kind = "shell"
+        run = "echo push"
+        """
+    )
+    (env.config / "config.toml").write_text('wait_for_done = false\n' + (env.config / "config.toml").read_text())
+    repo, settings, path, store = setup(env)
+    assert not settings.wait_for_done
+    actions.add_task(repo, settings, path, "prompt", "build it", start=False)
+    runner.run(repo.root, path)
+    assert statuses(store, path) == [("build it", "done"), ("push", "done")]
 
 
 def test_failure_stops_queue(env):
@@ -114,6 +148,7 @@ def test_fix_loop_reruns_end_tasks_until_green(env):
     repo, settings, path, store = setup(env)
     (path / ".can_fix").write_text("")
     actions.add_task(repo, settings, path, "prompt", "build it", start=False)
+    done_adding(store, path)
     runner.run(repo.root, path)
     st = store.load(path)
     assert [(t.title, t.status) for t in st.tasks] == [
@@ -143,6 +178,7 @@ def test_fix_gives_up_after_max(env):
     )
     repo, settings, path, store = setup(env)
     actions.add_task(repo, settings, path, "prompt", "build it", start=False)
+    done_adding(store, path)
     runner.run(repo.root, path)
     st = store.load(path)
     assert [t.title for t in st.tasks] == ["build it", "ci", "Fix: ci", "ci", "Fix: ci", "ci"]

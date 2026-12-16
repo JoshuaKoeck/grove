@@ -49,6 +49,7 @@ def create_worktree(
         for text in first_tasks or []:
             if text.strip():
                 st.tasks.append(new_task("prompt", text.strip()))
+                st.hold = holds_end_tasks(repo, settings)
         has_work = bool(st.tasks)
     if has_work and settings.autostart:
         runner.spawn(repo, path)
@@ -75,14 +76,36 @@ def ensure_agent(store: Store, wt_path: Path, settings: Settings) -> str:
         return st.agent
 
 
+def holds_end_tasks(repo: git.Repo, settings: Settings) -> bool:
+    """Do end tasks wait for "Done adding"? Only when that's on and there are end tasks."""
+    if not settings.wait_for_done:
+        return False
+    try:
+        return any(d.enabled and d.when == "at_end" for d in load_default_tasks(repo.state_root))
+    except Exception:
+        return False
+
+
+def done_adding(repo: git.Repo, wt_path: Path) -> None:
+    """That's all the tasks for now: the end tasks run once the queue is empty."""
+    store = Store(repo.state_root)
+    with store.edit(wt_path) as st:
+        st.hold = False
+        work = st.needs_at_end or st.next_pending() is not None
+    if work:
+        runner.start(repo, wt_path)
+
+
 def add_task(
     repo: git.Repo, settings: Settings, wt_path: Path, kind: str, text: str, start: bool | None = None
 ) -> Task:
     store = Store(repo.state_root)
     ensure_agent(store, wt_path, settings)
     task = new_task(kind, text.strip())
+    hold = holds_end_tasks(repo, settings)
     with store.edit(wt_path) as st:
         st.tasks.append(task)
+        st.hold = st.hold or hold
         paused = st.paused
     should_start = settings.autostart and not paused if start is None else start
     if should_start:

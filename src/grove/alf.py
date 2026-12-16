@@ -10,6 +10,8 @@ import json
 import os
 import shutil
 import subprocess
+
+from . import compat
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,18 +49,28 @@ def cli() -> str | None:
     return None
 
 
+def _login_args() -> list[str]:
+    """`login` shows a link and a code either way; with no browser here, it doesn't try to open one."""
+    return ["login"] + ([] if compat.can_open_browser() else ["--no-browser"])
+
+
+def login_argv() -> list[str]:
+    return [cli() or "alf", *_login_args()]
+
+
 def install_argv() -> list[str]:
-    """Alf's own installer, then `login` (you approve it in your browser). No sudo or admin needed."""
+    """Alf's own installer, then `login` (you approve it in a browser). No sudo or admin needed."""
+    login = " ".join(_login_args())
     if os.name == "nt":
         script = (
             f"irm {INSTALL_PS1} | iex; "
             "$d = if ($env:SMARTALFRED_INSTALL_DIR) { $env:SMARTALFRED_INSTALL_DIR } "
             "else { Join-Path $env:LOCALAPPDATA 'Programs\\smartalfred' }; "
-            "$e = Join-Path $d 'smartalfred.exe'; if (Test-Path $e) { & $e login }"
+            f"$e = Join-Path $d 'smartalfred.exe'; if (Test-Path $e) {{ & $e {login} }}"
         )
         return ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script]
     fetch = f"if command -v curl >/dev/null 2>&1; then curl -fsSL {INSTALL_SH}; else wget -qO- {INSTALL_SH}; fi"
-    return ["sh", "-c", f"{{ {fetch}; }} | sh -s login"]  # the script runs `smartalfred login` once it's in
+    return ["sh", "-c", f"{{ {fetch}; }} | sh -s {login}"]  # the script runs `smartalfred login` once it's in
 
 
 def signed_in() -> bool | None:
@@ -121,6 +133,34 @@ def deploy_argv(mode: str, message: str = "", preview: str = "") -> list[str]:
 
 def launch_argv() -> list[str]:
     return [cli() or "alf", "launch"]
+
+
+MISSING = "has no project called"  # what alf says when alf.toml names a project that isn't there
+
+
+def missing_projects(configs: list[Config]) -> set[Path]:
+    """The alf.toml files whose project isn't on Alf (deleted since, or never made). Empty when it can't tell."""
+    exe = cli()
+    if not exe:
+        return set()
+    by_org: dict[str, list[Config]] = {}
+    for c in configs:
+        if c.project:
+            by_org.setdefault(c.organization, []).append(c)
+    missing: set[Path] = set()
+    for org, cs in by_org.items():
+        argv = [exe, "projects", "--json"] + (["--org", org] if org else [])
+        try:
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=15)
+            data = json.loads(r.stdout) if r.returncode == 0 else None
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            data = None
+        items = data.get("projects", data) if isinstance(data, dict) else data
+        if not isinstance(items, list):
+            continue  # can't tell: say nothing
+        names = {str(p.get(k)) for p in items if isinstance(p, dict) for k in ("slug", "name", "id")}
+        missing.update(c.path for c in cs if c.project not in names)
+    return missing
 
 
 def dashboard_url(cfg: Config | None) -> str:

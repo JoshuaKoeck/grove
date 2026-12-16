@@ -789,9 +789,14 @@ the background, continuing the same agent conversation. They keep running
 after you quit grove.
 
 [b]Default tasks[/b] (Settings) are added for you: when a worktree is created,
-before or after each prompt, and when the queue is done (e.g. push and watch CI).
-A default set to "fix" asks the agent to fix a failure, then runs the end
-tasks again.
+before or after each prompt, and when you're done (e.g. push and watch CI).
+Those end tasks wait for [b]✓ Done adding[/b] (above the add-task box), so they
+don't run while you're still adding tasks. A default set to "fix" asks the
+agent to fix a failure, then runs the end tasks again.
+
+[b]Access[/b] (next to the agent): how much it may do on its own. Ask first,
+Auto, or Allow all. When Claude Code wants to do more, or asks you a question,
+the worktree shows it above the queue: answer with the buttons there.
 
 [b]Open[/b] (in a worktree) opens the agent there, continuing the queue's
 conversation so you can take over.

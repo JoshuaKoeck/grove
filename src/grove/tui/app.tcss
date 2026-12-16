@@ -172,11 +172,29 @@ Select:focus > SelectCurrent { background: $primary 18%; }
 
 #title-row { height: 1; padding: 0 2; margin-top: 1; }
 #wt-meta { width: 1fr; }
-#agent-select { width: 22; margin-right: 1; }
+#agent-select { width: 20; margin-right: 1; }
+#access-select { width: 21; margin-right: 1; }
 
 #actions { height: 1; padding: 0 2; margin: 1 0; }
 
 #work { height: 1fr; }
+
+/* what the agent is waiting on you for */
+#asks { height: auto; max-height: 50%; display: none; padding: 0 2; margin-bottom: 1; }
+.ask-card {
+    height: auto; padding: 1 2; margin-bottom: 1;
+    background: #2A2518; border-left: thick #F2B950;
+}
+.ask-card .ask-detail { height: auto; margin: 1 0; padding: 0 1; background: #0D1017; color: #D6DAE4; }
+.ask-card .ask-question { height: auto; margin: 0 0 1 0; color: #D6DAE4; }
+.ask-card .ask-option { height: 1; margin-bottom: 0; }
+.ask-card .ask-option Button { margin-right: 2; min-width: 10; }
+.ask-card .ask-option Button.-picked { background: #7AA2FF; color: #0D1017; text-style: bold; }
+.ask-card .ask-option-help { width: 1fr; height: 1; }
+.ask-card .ask-other { margin: 1 0 0 0; width: 70; background: #0D1017; }
+.ask-card .ask-buttons { height: auto; margin-top: 1; }
+.ask-card .ask-buttons Button { margin-right: 1; }
+.ask-card .ask-buttons Input { width: 1fr; margin-left: 1; background: #0D1017; }
 
 #queue-pane {
     width: 46%;
@@ -360,3 +378,7 @@ Screen.-in-term Footer { display: none; }
 #alf-mode > RadioButton.-selected { background: transparent; }
 #alf-mode:focus > RadioButton.-selected { background: $primary 20%; }
 #help-body { height: auto; max-height: 70vh; }
+#deploy-form { height: auto; }
+#alf-missing { display: none; color: #F2B950; margin: 1 0; }
+#hold-bar { height: 1; padding: 0 1; margin: 1 0 0 0; display: none; }
+#hold-text { width: 1fr; height: 1; }

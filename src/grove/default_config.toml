@@ -17,7 +17,20 @@ branch_prefix = ""
 # Start the queue automatically when you add a task to an idle worktree.
 autostart = true
 
-# Desktop notification when a queue finishes or stops on a failure.
+# End tasks (the "when the queue is done" ones: commit, push, CI...) wait until you press
+# "Done adding" in the worktree, so they don't run while you're still adding tasks.
+# false = they run as soon as the queue runs out.
+wait_for_done = true
+
+# How much a new worktree's agent may do on its own (each worktree can change it):
+#   "ask"  - "Ask first": Claude Code edits files in the worktree; anything else it asks you
+#            about in grove. Codex keeps to the worktree (what it can't do there fails).
+#   "auto" - "Auto": the agent's own judgement decides what's safe (Claude Code's auto mode,
+#            Codex's auto review). Claude Code still asks you in grove when it isn't sure.
+#   "all"  - "Allow all": no limits, no questions. Only where that's safe.
+default_access = "auto"
+
+# Desktop notification when a queue finishes, stops on a failure, or an agent needs you.
 notify = true
 
 # Show the grove logo for a moment when it starts (any key skips it).
@@ -63,12 +76,20 @@ Find the cause and fix it. Do not disable or skip checks to make them pass.
 #                  ({session}), so each chat keeps its own conversation
 #   chat_resume  - added to `interactive` to reopen that session. Without these two, a
 #                  chat continues the latest conversation in the main checkout (`resume`)
+#   access_ask, access_auto, access_all - what {access} becomes at each access level
+#   grove_prompts - Claude Code only: when it wants to do something its permission mode
+#                  doesn't allow on its own, or asks you a question, grove shows it and
+#                  sends your answer back (through --permission-prompt-tool)
 [agents.claude]
 label = "Claude Code"
 interactive = "claude"
 resume = "claude --continue"
-run = "claude -p {prompt} --permission-mode auto --output-format stream-json --verbose"
-run_continue = "claude -p {prompt} --continue --permission-mode auto --output-format stream-json --verbose"
+run = "claude -p {prompt} {access} --output-format stream-json --verbose"
+run_continue = "claude -p {prompt} --continue {access} --output-format stream-json --verbose"
+access_ask = "--permission-mode acceptEdits"
+access_auto = "--permission-mode auto"
+access_all = "--permission-mode bypassPermissions"
+grove_prompts = true
 output = "claude-stream-json"
 stdin_prompt = ""
 chat_start = "--session-id {session}"
@@ -78,13 +99,19 @@ chat_resume = "--resume {session}"
 label = "Codex"
 interactive = "codex"
 resume = "codex resume --last"
-run = "codex exec --sandbox workspace-write {prompt}"
-run_continue = "codex exec resume --last -c sandbox_mode=workspace-write {prompt}"
+run = "codex exec {access} {prompt}"
+run_continue = "codex exec resume --last {access} {prompt}"
+access_ask = "-c sandbox_mode=workspace-write"
+access_auto = "-c sandbox_mode=workspace-write -c approval_policy=on-request -c approvals_reviewer=auto_review"
+access_all = "--dangerously-bypass-approvals-and-sandbox"
 stdin_prompt = "-"
 
 [agents.opencode]
 label = "OpenCode"
 interactive = "opencode"
 resume = "opencode --continue"
-run = "opencode run {prompt}"
-run_continue = "opencode run --continue {prompt}"
+run = "opencode run {access} {prompt}"
+run_continue = "opencode run --continue {access} {prompt}"
+access_ask = ""
+access_auto = ""
+access_all = "--auto"

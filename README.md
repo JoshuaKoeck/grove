@@ -16,7 +16,8 @@ A mouse-friendly terminal app for working with coding agents across git worktree
 - **Deploy to [Alf](https://runalf.com)** from the top bar or any worktree: live, as a candidate beside the live version, or to a preview of the worktree's own.
 - **Worktrees in one click.** Each one gets its own branch, folder and agent conversation.
 - **A queue of tasks per worktree.** Tasks run one after another in the background, continuing the same agent conversation (Claude Code, Codex, OpenCode, or any CLI you add). They keep running after you close grove.
-- **Default tasks that run for you**: when a worktree is created, before or after each prompt, and when the queue is done (commit → push → watch CI). If CI fails, grove can hand the failure to the agent, let it fix it, and run the end tasks again.
+- **Default tasks that run for you**: when a worktree is created, before or after each prompt, and when you're done (commit → push → watch CI). If CI fails, grove can hand the failure to the agent, let it fix it, and run the end tasks again.
+- **The agent asks, you answer in grove.** When Claude Code wants to do something it may not do on its own, or asks you a multiple-choice question, it waits for you in the worktree, with the answers as buttons. Each worktree has an access level: **Ask first**, **Auto** or **Allow all**.
 - **Overview page**: one look shows what every worktree is doing now and what's next.
 - **Pin** the worktrees you care about to the top.
 - **Pick your default agent once**, the first time you open it.
@@ -69,7 +70,9 @@ The first time, grove asks which coding agent you use. After that:
 | Deploy to Alf | **▟▙ alf** (top bar) · **▟▙ Deploy** (a worktree) | |
 | Leave the terminal panel | click outside it | ctrl+] |
 | Copy from the terminal panel | drag over it (double click: a word, triple: the line) | |
-| Pin to the top | **📌 Pin** | `P` |
+| Pin to the top | **☆** next to the worktree's name | `P` |
+| Answer the agent | the buttons in the card above the queue | |
+| Let the end tasks run | **✓ Done adding**, above the add-task box | |
 | Default tasks, default agent | **⚙ Settings** | `s` |
 
 ![A worktree with its queue and live output](site/shots/worktree.svg)
@@ -81,6 +84,7 @@ From the shell:
 ```bash
 grove add "Add rate limiting to the API"        # queue in the worktree you're in
 grove add -w login-page --shell "npm test"      # a shell task in another worktree
+grove done -w login-page                        # that's all: the end tasks run once the queue is empty
 grove ls                                         # every worktree and its queue
 grove config                                     # where the config files are
 grove update                                     # install the newest grove
@@ -118,9 +122,12 @@ Prefer the agent in your own terminal? Set `open_mode` in config.toml (below).
 
 The first time, grove sets things up for you:
 
-- **No Alf CLI yet**: **Install alf** runs [Alf's installer](https://runalf.com/docs/cli) (`curl -fsSL https://runalf.com/cli.sh | sh`, or `cli.ps1` on Windows; no sudo or admin) and signs you in through your browser, then the deploy dialog comes back. grove finds the CLI where the installer put it, even before that folder is on your PATH.
-- **Signed out**: **Sign in** runs `alf login`.
+- **No Alf CLI yet**: **Install alf** runs [Alf's installer](https://runalf.com/docs/cli) (`curl -fsSL https://runalf.com/cli.sh | sh`, or `cli.ps1` on Windows; no sudo or admin) and signs you in, then the deploy dialog comes back. grove finds the CLI where the installer put it, even before that folder is on your PATH.
+- **Signed out**: **Sign in** runs `alf login`. It shows a link and a code to approve in any browser where you're signed in to Alf, so it works over SSH and in sandboxes too (double-click the link to copy it). Where grove can tell there's no browser, it passes `--no-browser`.
 - **No `alf.toml` yet**: **Launch on Alf** (`alf launch`) creates the project and deploys it the first time.
+- **The project was deleted on Alf**: the dialog says so and offers **Create it again**, which runs `alf launch` with what `alf.toml` describes. If a deploy runs into it, grove offers the same.
+
+With no browser to open (SSH, a sandbox), **Dashboard ↗** copies the link and shows it instead.
 
 ## How the queue runs
 
@@ -130,7 +137,7 @@ For each prompt you add, grove runs:
 [before each prompt defaults] → your prompt → [after each prompt defaults]
 ```
 
-When nothing is left, the **when the queue is done** defaults run once, for example Push → Watch CI. Add more work later and they run again.
+The **when the queue is done** defaults (for example Push → Watch CI) wait for you: while you're adding tasks, the agent works through them, and the end tasks don't start in between. Press **✓ Done adding** (or `grove done`) and they run once the queue is empty. Add more work later and they wait for **Done adding** again. Set `wait_for_done = false` to have them run as soon as the queue runs out.
 
 The first prompt in a worktree starts a conversation. Later prompts continue it (`claude -p --continue`, `codex exec resume --last`, `opencode run --continue`). **↺ Fresh start** makes the next prompt start a new one. **Open** resumes the same conversation interactively, so you can take over.
 
@@ -140,7 +147,24 @@ If a task fails, grove does what its **If it fails** setting says:
 - **Keep going.**
 - **Ask the agent to fix it, then retry.** grove sends the agent the command and the end of its output. After the fix, the end tasks run again from the top, up to the number of attempts you set. The built-in **Watch CI** default works this way: `grove ci-wait` waits for the GitHub Actions runs on the pushed commit and prints the failed jobs' logs.
 
-You get a desktop notification when a queue finishes or stops on a failure.
+You get a desktop notification when a queue finishes, stops on a failure, or the agent needs you.
+
+## When the agent needs you
+
+Each worktree has an access level, next to its agent:
+
+| | Claude Code | Codex | OpenCode |
+| --- | --- | --- | --- |
+| **Ask first** | edits files in the worktree; anything else, it asks you | keeps to the worktree; what it can't do there fails | its own settings |
+| **Auto** (default) | its auto mode decides; when unsure, it asks you | auto review (`approvals_reviewer = auto_review`) | its own settings |
+| **Allow all** | `bypassPermissions` | `--dangerously-bypass-approvals-and-sandbox` | `--auto` |
+
+When Claude Code asks, the queue waits and the worktree shows a card above the queue (the sidebar and overview say **needs you**):
+
+- **A permission prompt**: what it wants to do, with **Allow**, **Always allow …** (that kind of command, edits, or site, in this worktree from now on), **Don't allow**, or a box to tell it what to do instead.
+- **A question** (its multiple-choice AskUserQuestion): each option as a button with its description, or your own answer.
+
+This uses Claude Code's `--permission-prompt-tool`: grove gives it a small MCP server (`grove _approve`) that puts the request in the worktree's state and waits for your answer. It waits as long as it takes, even with grove closed; open grove to answer. Codex and OpenCode can't ask while running in the background: what they're blocked from fails, and they work around it or say so. Raise the access level, then **↻ Retry**.
 
 ## Default tasks out of the box
 
@@ -169,7 +193,8 @@ Toggle them by clicking their dot in Settings. Edit, add, reorder, or limit them
 
 On Windows, shell tasks run in Git Bash, so the default tasks work as written. The terminal panel uses Windows' ConPTY (through pywinpty); set `open_mode = "terminal"` to get a new console window instead. Agents installed through npm are `.cmd` shims, so grove sends them the prompt on stdin (`stdin_prompt` in config.toml), which keeps `&` and `|` in a prompt from reaching `cmd.exe`.
 
-Agent permissions: queued Claude Code prompts run with `--permission-mode auto`. Codex runs with the `workspace-write` sandbox, and OpenCode with its own defaults. Change the `run` and `run_continue` lines to give agents more or less freedom.
+- `default_access` (`auto`): a new worktree's access level. What each level means for each agent is in its `access_ask`, `access_auto` and `access_all` lines, which take the place of `{access}` in its `run` lines. A `run` line of your own without `{access}` decides for itself.
+- `wait_for_done` (on): end tasks wait for **Done adding**.
 
 Default tasks are kept in `~/.config/grove/tasks.toml` (all repos) and `.git/grove/tasks.toml` (one repo). Queue state and logs are in `.git/grove/`, so nothing is ever committed.
 
@@ -177,7 +202,8 @@ Default tasks are kept in `~/.config/grove/tasks.toml` (all repos) and `.git/gro
 
 ```
 src/grove/
-  cli.py          entry point and grove add / ls / ci-wait / config
+  cli.py          entry point and grove add / done / ls / ci-wait / config
+  approvals.py    Claude Code's permission prompts and questions, answered in grove (grove _approve)
   config.py       settings, agents, default tasks
   git.py          worktree and status helpers
   store.py        per-worktree queue state (JSON + file locks)
@@ -187,6 +213,7 @@ src/grove/
   alf.py          deploying with Alf's CLI
   tui/terminal.py the terminal panel widget: drawing, keys, paste, mouse, scrollback
   tui/deploy.py   the Alf logo and the deploy dialog
+  tui/asks.py     the card for what the agent is waiting on you for
   runner.py       background queue runner (one detached process per worktree)
   actions.py      what the buttons do, independent of the UI
   formatters.py   readable output for Claude's stream-json

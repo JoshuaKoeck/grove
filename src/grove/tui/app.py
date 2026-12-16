@@ -32,7 +32,7 @@ from textual.widgets import (
     TabPane,
 )
 
-from .. import actions, alf, chats, compat, config, git, runner, term, update
+from .. import actions, alf, approvals, chats, compat, config, git, runner, term, update
 from ..chats import Chats
 from ..config import load_default_tasks, load_settings
 from ..store import DONE, FAILED, PENDING, RUNNING, SKIPPED, Store, WtState
@@ -47,10 +47,11 @@ from .screens import (
     TaskEditScreen,
     UpdateScreen,
 )
-from .theme import BRAND, ERROR, ERROR_BG, FAINT, GROVE_THEME, MUTED, NEUTRAL_BG, PRIMARY, PRIMARY_BG, RUNNING_BG, STAR
+from .theme import BRAND, ERROR, ERROR_BG, FAINT, FG, GROVE_THEME, MUTED, NEUTRAL_BG, PRIMARY, PRIMARY_BG, RUNNING_BG, STAR
 from .theme import RUNNING as AMBER
 from .splash import SplashScreen
-from .deploy import DeployScreen, Run, mark as alf_mark
+from .asks import AskCard
+from .deploy import DeployScreen, Run, mark as alf_mark, open_link
 from .terminal import TerminalView
 from .widgets import PIN, ChatRow, TaskItem, WorktreeItem, WtCard, WtView, pill
 
@@ -199,8 +200,13 @@ class GroveApp(App[None]):
                         yield Label("", id="wt-title", classes="page-title")
                         yield Static("", id="wt-meta")
                         yield Select(agent_opts, allow_blank=False, id="agent-select", compact=True)
+                        yield Select([(f"Access: {v}", k) for k, v in config.ACCESS.items()], allow_blank=False,
+                                     id="access-select", compact=True)
                         yield Button("↺ Fresh start", id="btn-new-chat", compact=True, classes="chip ghost",
                                      tooltip="The next queued prompt starts a new conversation")
+                        yield Button("☆", id="btn-pin", compact=True, classes="chip ghost icon")
+                        yield Button("✕", id="btn-remove", compact=True, classes="chip ghost icon danger-hover",
+                                     tooltip="Remove this worktree")
                     with Horizontal(id="actions"):
                         yield Button("▶ Run", id="btn-run", compact=True, classes="chip success")
                         yield Button("‖ Pause", id="btn-pause", compact=True, classes="chip",
@@ -214,9 +220,7 @@ class GroveApp(App[None]):
                         yield Button("Editor", id="btn-editor", compact=True, classes="chip")
                         yield Button(alf_mark("Deploy"), id="btn-deploy", compact=True, classes="chip",
                                      tooltip="Deploy this worktree to Alf: to a preview of its own, as a candidate, or live")
-                        yield Static("", classes="spacer")
-                        yield Button("★ Pin", id="btn-pin", compact=True, classes="chip ghost")
-                        yield Button("Remove", id="btn-remove", compact=True, classes="chip ghost danger-hover")
+                    yield VerticalScroll(id="asks")
                     with Horizontal(id="work"):
                         with Vertical(id="queue-pane"):
                             with Horizontal(classes="pane-head"):
@@ -234,6 +238,9 @@ class GroveApp(App[None]):
                             yield ListView(id="queue", initial_index=None)
                             yield Static("Nothing queued yet. Describe a task below.", id="queue-empty")
                             yield Hint("", id="defaults-hint")
+                            with Horizontal(id="hold-bar"):
+                                yield Static("", id="hold-text")
+                                yield Button("✓ Done adding", id="btn-done", compact=True, classes="chip")
                             with Horizontal(id="add-bar", classes="input-box"):
                                 yield Label("+", classes="box-glyph")
                                 yield Input(placeholder="Add a task…", id="add-input")
@@ -346,12 +353,8 @@ class GroveApp(App[None]):
 
     @work(thread=True)
     def _open_dashboard(self, folder: Path) -> None:
-        import webbrowser
-
         cfg = next((c for c in alf.configs(folder) if c.folder == folder), None)
-        url = alf.dashboard_url(cfg)
-        webbrowser.open(url)
-        self.call_from_thread(self.notify, f"Opened {url}", timeout=3)
+        open_link(self, alf.dashboard_url(cfg))
 
     # ------------------------------------------------------------ default agent
 
@@ -391,7 +394,16 @@ class GroveApp(App[None]):
             and st.last_event == "failed"
             and any(t.status == FAILED for t in st.tasks)
         )
-        if running and alive:
+        open_asks = [a for a in st.asks if a.get("answer") is None]
+        if open_asks and alive:
+            a = open_asks[0]
+            if a.get("kind") == "question":
+                q = ((a.get("input") or {}).get("questions") or [{}])[0]
+                activity = f"? {q.get('question', 'it asks you something')}"
+            else:
+                what, detail = approvals.describe(a.get("tool", ""), a.get("input") or {})
+                activity = f"? may it {what}: {detail}"
+        elif running and alive:
             activity = last_line(self.store.log_path(w.path, running.id)) or running.title
         elif running:
             activity = "⚠ interrupted, press Run to resume"
@@ -424,6 +436,8 @@ class GroveApp(App[None]):
             ahead=gs.ahead,
             activity=activity,
             agent_label=agent.label,
+            asking=sum(a.get("answer") is None for a in st.asks) if alive else 0,
+            waiting=st.hold and st.needs_at_end and not alive and not pending and not failed,
         )
 
     def ordered(self) -> list[git.Worktree]:
@@ -567,6 +581,10 @@ class GroveApp(App[None]):
         if failed:
             out.append_text(pill(f"✗ {failed} need you", ERROR, ERROR_BG))
             out.append("  ")
+        asking = sum(bool(v.asking) for v in self.views.values())
+        if asking:
+            out.append_text(pill(f"? {asking} waiting for you", AMBER, RUNNING_BG))
+            out.append("  ")
         if queued:
             out.append_text(pill(f"{queued} queued", PRIMARY, PRIMARY_BG))
             out.append("  ")
@@ -596,7 +614,7 @@ class GroveApp(App[None]):
         wt = next(w for w in self.wts if w.path == path)
 
         open_here = (t := self.terms.get(f"agent:{path}")) is not None and t.alive
-        header_sig = (v, st.agent, st.session, alive, st.paused, open_here)
+        header_sig = (v, st.agent, st.session, alive, st.paused, open_here, st.access, st.hold, st.needs_at_end)
         if header_sig != self._header_sig:
             self._header_sig = header_sig
             title = self.query_one("#wt-title", Label)
@@ -622,7 +640,9 @@ class GroveApp(App[None]):
             self.query_one("#btn-pause", Button).disabled = not alive or st.paused
             self.query_one("#btn-pause", Button).label = "‖ Pausing…" if (alive and st.paused) else "‖ Pause"
             self.query_one("#btn-stop", Button).disabled = not alive
-            self.query_one("#btn-pin", Button).label = "★ Unpin" if v.pinned else "★ Pin"
+            pin = self.query_one("#btn-pin", Button)
+            pin.label = Text("★", style=STAR) if v.pinned else "☆"
+            pin.tooltip = "Unpin" if v.pinned else "Pin to the top"
             self.query_one("#btn-remove", Button).disabled = wt.is_main
             agent = self.settings.agents.get(st.agent) or self.settings.agent(None)
             chat_btn = self.query_one("#btn-chat", Button)
@@ -630,10 +650,96 @@ class GroveApp(App[None]):
             chat_btn.tooltip = ("Running in grove: show it" if open_here
                                 else "Open the agent here, continuing the queue's conversation")
             self.query_one("#btn-new-chat", Button).disabled = not st.session
+            self._access_header(st, agent)
+            self._done_header(st, v)
 
+        await self.update_asks(path, st)
         await self.update_queue(path, st, alive)
         self.update_log(path, st)
         self.query_one("#defaults-hint", Hint).update(Text(self.defaults_summary(), style=MUTED))
+
+    ACCESS_HELP = {
+        "ask": {
+            "grove_prompts": "Edits in the worktree are fine; anything else, it asks you here first.",
+            "": "Keeps to the worktree: what it can't do there fails, and it works around it.",
+        },
+        "auto": {
+            "grove_prompts": "Its auto mode decides what's safe. When it isn't sure, it asks you here.",
+            "": "Its own judgement decides what's safe to do.",
+        },
+        "all": {
+            "grove_prompts": "It may do anything on this computer, without asking.",
+            "": "It may do anything on this computer, without asking.",
+        },
+    }
+
+    def _access_header(self, st: WtState, agent: config.Agent) -> None:
+        sel = self.query_one("#access-select", Select)
+        level = runner.access_level(st, self.settings)
+        if sel.value != level:
+            with sel.prevent(Select.Changed):
+                sel.value = level
+        sel.disabled = not agent.has_access
+        if not agent.has_access:
+            sel.tooltip = f"{agent.label}'s run line in config.toml has no {{access}}, so it decides this itself"
+        else:
+            help = self.ACCESS_HELP[level]["grove_prompts" if agent.grove_prompts else ""]
+            sel.tooltip = f"{agent.label}: {help} Changes apply from the next prompt."
+
+    def _done_header(self, st: WtState, v: WtView) -> None:
+        self.query_one("#hold-bar").display = st.hold
+        if not st.hold:
+            return
+        btn = self.query_one("#btn-done", Button)
+        btn.set_class(v.waiting, "primary")
+        ends = " → ".join(d.name for d in load_default_tasks(self.repo.state_root) if d.enabled and d.when == "at_end")
+        btn.tooltip = f"That's all the tasks for now: once the queue is empty, run {ends}"
+        text = Text("Tasks done. " if v.waiting else "When you're done adding: ", style=PRIMARY if v.waiting else MUTED)
+        text.append(ends, style=FG if v.waiting else MUTED)
+        self.query_one("#hold-text", Static).update(text)
+
+    async def update_asks(self, path: Path, st: WtState) -> None:
+        box = self.query_one("#asks", VerticalScroll)
+        open_asks = [a for a in st.asks if a.get("answer") is None]
+        sig = (path, tuple(a.get("id") for a in open_asks))
+        if not self._changed(box, sig):
+            return
+        await box.remove_children()
+        label = (self.settings.agents.get(st.agent) or self.settings.agent(None)).label
+        await box.mount_all([AskCard(a, label) for a in open_asks])
+        box.display = bool(open_asks)
+        if open_asks:
+            for w in box.query("Button"):
+                if not w.disabled:
+                    w.focus()
+                    break
+
+    @on(AskCard.Reply)
+    def _ask_reply(self, event: AskCard.Reply) -> None:
+        if self.current is None:
+            return
+        approvals.answer(self.store, self.current, event.ask_id, event.reply)
+        self.call_later(self.tick)
+
+    @on(Select.Changed, "#access-select")
+    def _access_changed(self, event: Select.Changed) -> None:
+        path = self.current
+        if path is None or event.value is Select.NULL:
+            return
+        with self.store.edit(path) as st:
+            if st.access == event.value:
+                return
+            st.access = str(event.value)
+        self._header_sig = None
+        if event.value == "all":
+            self.notify(f"{path.name}: the agent may now do anything on this computer without asking.",
+                        severity="warning", timeout=6)
+
+    def action_done_adding(self) -> None:
+        if self.current:
+            actions.done_adding(self.repo, self.current)
+            self._header_sig = None
+            self.call_later(self.tick)
 
     async def update_queue(self, path: Path, st: WtState, alive: bool) -> None:
         lv = self.query_one("#queue", ListView)
@@ -945,6 +1051,9 @@ class GroveApp(App[None]):
     def _term_exited(self, event: TerminalView.Exited) -> None:
         if event.view.key == self.term_current:
             self._term_head()
+        view = event.view
+        if view.key.startswith("alf:") and event.code and view.session and alf.MISSING in view.session.text():
+            self._offer_relaunch(view)
         if event.view.key == ALF_SETUP and self._alf_after_setup is not None:
             folder, self._alf_after_setup = self._alf_after_setup, None
             if alf.cli() is None:
@@ -953,6 +1062,21 @@ class GroveApp(App[None]):
                 self.deploy_from(folder)
         self._chat_sig = None
         self.call_later(self.tick)
+
+    def _offer_relaunch(self, view: TerminalView) -> None:
+        """A deploy found alf.toml's project gone (deleted on Alf): offer to make it again."""
+        line = next((l.strip() for l in view.session.text().splitlines() if alf.MISSING in l), "") if view.session else ""
+        cfg = next((c for c in alf.configs(view.cwd) if c.folder == view.cwd), None)
+        name = cfg.project if cfg and cfg.project else "This project"
+
+        def done(choice: str | None) -> None:
+            if choice == "relaunch":
+                self.open_interactive(alf.launch_argv(), view.cwd, f"alf launch · {name}", f"alf:{view.cwd}")
+
+        message = (f"{name} isn't on Alf anymore: it was deleted, or alf.toml names another organization."
+                   + (f"\n\n{line}" if line else "")
+                   + "\n\nCreate it again from what alf.toml describes (alf launch), and deploy it?")
+        self.push_screen(ConfirmScreen(f"Create {name} again?", message, [("relaunch", "Create it again", "primary")]), done)
 
     @on(TerminalView.Leave)
     def _term_leave(self) -> None:
@@ -1409,6 +1533,7 @@ class GroveApp(App[None]):
             "btn-update": self.action_update,
             "btn-alf": self.action_deploy,
             "btn-deploy": self.action_deploy,
+            "btn-done": self.action_done_adding,
         }
         fn = handlers.get(event.button.id or "")
         if fn:

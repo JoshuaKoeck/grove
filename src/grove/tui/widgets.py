@@ -88,10 +88,14 @@ class WtView:
     ahead: int
     activity: str
     agent_label: str
+    asking: int = 0  # open questions and permission prompts
+    waiting: bool = False  # queue done; the end tasks wait for "Done adding"
 
 
 def status_of(v: WtView, frame: int) -> tuple[str, str, str]:
     """(glyph, color, word) for a worktree."""
+    if v.asking:
+        return "?", AMBER, "needs you"
     if v.running:
         return SPINNER[frame % len(SPINNER)], AMBER, "running"
     if v.failed:
@@ -102,6 +106,8 @@ def status_of(v: WtView, frame: int) -> tuple[str, str, str]:
         return "‖", MUTED, "paused"
     if v.pending:
         return "○", PRIMARY, f"{v.pending} queued"
+    if v.waiting:
+        return "✓", PRIMARY, "done adding?"
     if v.total:
         return "✓", SUCCESS, "done"
     return "·", FAINT, "idle"
@@ -297,7 +303,9 @@ def card_body(v: WtView, st: WtState, frame: int, alive: bool, max_next: int = 4
     finished = [t for t in st.tasks if t.finished and t.status in (DONE, FAILED)]
     last = max(finished, key=lambda t: t.finished or 0) if finished else None
 
-    if running and alive:
+    if v.asking and alive:
+        grid.add_row(label("now"), Text(v.activity, style=f"bold {AMBER}"), Text(""))
+    elif running and alive:
         title = Text(SPINNER[frame % len(SPINNER)] + " ", style=f"bold {AMBER}")
         if running.kind == "shell":
             title.append("$ ", style=VIOLET)
@@ -313,6 +321,8 @@ def card_body(v: WtView, st: WtState, frame: int, alive: bool, max_next: int = 4
             grid.add_row(Text(""), Text("  " + last.note, style=ERROR), Text(""))
     elif v.paused and v.pending:
         grid.add_row(label("now"), Text("‖ paused", style=MUTED), Text(""))
+    elif v.waiting:
+        grid.add_row(label("now"), Text("✓ tasks done · Done adding runs the end tasks", style=PRIMARY), Text(""))
     else:
         grid.add_row(label("now"), Text("idle", style=FAINT), Text(""))
         if last:

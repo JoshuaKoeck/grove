@@ -46,6 +46,13 @@ class Agent:
     stdin_prompt: str | None = None  # Windows .cmd shims: send the prompt on stdin, {prompt} -> this
     chat_start: str = ""  # added to `interactive` to give a chat's session its id ({session})
     chat_resume: str = ""  # added to `interactive` to reopen that session
+    access: dict[str, str] = field(default_factory=dict)  # level -> what {access} becomes
+    grove_prompts: bool = False  # Claude Code: its permission prompts and questions come to grove
+
+    @property
+    def has_access(self) -> bool:
+        """Does the run command take the access level? (A run line of your own may not.)"""
+        return "{access}" in self.run and "{access}" in self.run_continue
 
 
 @dataclass
@@ -138,6 +145,28 @@ BUILTIN_TASKS = [
 ]
 
 
+# How much the agent may do on its own in the queue. What each means is per agent (access_* in config.toml).
+ACCESS = {
+    "ask": "Ask first",
+    "auto": "Auto",
+    "all": "Allow all",
+}
+
+# Run lines grove itself used to write into config.toml. A copy of one of these is a default, not a choice,
+# so the current default takes its place.
+OLD_DEFAULTS = {
+    "claude": {
+        "run": "claude -p {prompt} --permission-mode auto --output-format stream-json --verbose",
+        "run_continue": "claude -p {prompt} --continue --permission-mode auto --output-format stream-json --verbose",
+    },
+    "codex": {
+        "run": "codex exec --sandbox workspace-write {prompt}",
+        "run_continue": "codex exec resume --last -c sandbox_mode=workspace-write {prompt}",
+    },
+    "opencode": {"run": "opencode run {prompt}", "run_continue": "opencode run --continue {prompt}"},
+}
+
+
 def _builtin_settings() -> dict:
     text = resources.files("grove").joinpath("default_config.toml").read_text(encoding="utf-8")
     return tomllib.loads(text)
@@ -155,6 +184,8 @@ class Settings:
     open_mode: str = "auto"
     editor: str = ""
     fix_prompt: str = ""
+    default_access: str = "auto"
+    wait_for_done: bool = True
     agents: dict[str, Agent] = field(default_factory=dict)
 
     def agent(self, key: str | None) -> Agent:
@@ -218,6 +249,8 @@ def load_settings() -> Settings:
             raise ConfigError(f"{user}: {e}") from e
         agents = dict(data.get("agents", {}))
         for k, v in u.get("agents", {}).items():
+            old = OLD_DEFAULTS.get(k, {})
+            v = {kk: vv for kk, vv in v.items() if old.get(kk) != vv}
             agents[k] = {**agents.get(k, {}), **v}
         data.update(u)
         data["agents"] = agents
@@ -236,6 +269,8 @@ def load_settings() -> Settings:
             stdin_prompt=a.get("stdin_prompt"),
             chat_start=a.get("chat_start", ""),
             chat_resume=a.get("chat_resume", ""),
+            access={level: str(a.get(f"access_{level}", "")) for level in ACCESS},
+            grove_prompts=bool(a.get("grove_prompts", False)),
         )
     if not agents:
         raise ConfigError("no agents configured")
@@ -250,6 +285,8 @@ def load_settings() -> Settings:
         open_mode=data.get("open_mode", "auto"),
         editor=data.get("editor", ""),
         fix_prompt=data.get("fix_prompt", "").strip(),
+        default_access=data.get("default_access", "auto") if data.get("default_access") in ACCESS else "auto",
+        wait_for_done=bool(data.get("wait_for_done", True)),
         agents=agents,
     )
 

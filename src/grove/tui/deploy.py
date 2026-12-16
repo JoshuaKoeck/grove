@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 from typing import NamedTuple
 
@@ -12,7 +13,7 @@ from textual.containers import Grid, Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, RadioButton, RadioSet, Select, Static
 
-from .. import alf, git
+from .. import alf, compat, git
 from .theme import FG, MUTED
 
 # Alf's colours: the arch's pink → violet → indigo, its floor, the wordmark
@@ -70,6 +71,25 @@ def logo() -> Text:
     return out
 
 
+def open_link(app, url: str) -> None:
+    """Open a link in the browser; with none here (SSH, a sandbox), copy it and show it. Any thread."""
+    opened = compat.open_url(url)
+    if not opened:
+        compat.copy_text(url)
+
+    def tell() -> None:
+        if opened:
+            app.notify(f"Opened {url}", timeout=3)
+        else:
+            app.copy_to_clipboard(url)
+            app.notify(f"No browser to open it in here. The link (copied):\n{url}", timeout=30)
+
+    if threading.get_ident() == app._thread_id:
+        tell()
+    else:
+        app.call_from_thread(tell)
+
+
 def mark(word: str = "alf") -> Text:
     """The one-line button: the arch, and a word."""
     return Text.assemble(("▟▙", "bold #a78bfa"), (f" {word}", "bold"))
@@ -95,6 +115,7 @@ class DeployScreen(ModalScreen[Run | None]):
         self.start_mode = mode
         self.configs = alf.configs(folder)
         self.state = "install" if alf.cli() is None else "deploy" if self.configs else "launch"
+        self.missing: set[Path] = set()  # alf.toml files whose project isn't on Alf anymore
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog", classes="wide deploy-dialog"):
@@ -117,18 +138,20 @@ class DeployScreen(ModalScreen[Run | None]):
                 )
             else:
                 yield Static(Text.assemble(("App  ", MUTED), (self._app_name(self.configs[0]), FG)), id="alf-app")
-            yield Label("How")
-            with RadioSet(id="alf-mode"):
-                for key, (title, _) in alf.MODES.items():
-                    yield RadioButton(title, value=key == self.start_mode, name=key)
-            yield Static("", id="alf-mode-help", classes="muted")
-            with Grid(classes="two-col"):
-                with Vertical():
-                    yield Label("Message (optional)")
-                    yield Input(placeholder="the last commit's subject", id="alf-message")
-                with Vertical(id="alf-preview-box"):
-                    yield Label("Preview name")
-                    yield Input(value=self._preview_name(), id="alf-preview")
+            yield Static("", id="alf-missing", classes="message")
+            with Vertical(id="deploy-form"):
+                yield Label("How")
+                with RadioSet(id="alf-mode"):
+                    for key, (title, _) in alf.MODES.items():
+                        yield RadioButton(title, value=key == self.start_mode, name=key)
+                yield Static("", id="alf-mode-help", classes="muted")
+                with Grid(classes="two-col"):
+                    with Vertical():
+                        yield Label("Message (optional)")
+                        yield Input(placeholder="the last commit's subject", id="alf-message")
+                    with Vertical(id="alf-preview-box"):
+                        yield Label("Preview name")
+                        yield Input(value=self._preview_name(), id="alf-preview")
             with Horizontal(classes="buttons"):
                 yield Button("Deploy", id="alf-deploy", variant="primary")
                 yield Button("Dashboard ↗", id="alf-dashboard", tooltip="Where candidates are promoted or discarded")
@@ -138,11 +161,13 @@ class DeployScreen(ModalScreen[Run | None]):
         if self.state == "install":
             return (
                 "Deploying uses Alf's command-line tool, which isn't on this computer yet. Install alf runs "
-                "Alf's installer from runalf.com (no sudo needed), then signs you in through your browser. "
-                "It runs in the panel below, and this comes back when it's done."
+                "Alf's installer from runalf.com (no sudo needed), then signs you in: it shows a link and a "
+                "code to approve in any browser where you're signed in to Alf. It runs in the panel below, "
+                "and this comes back when it's done."
             )
         if self.state == "login":
-            return "alf isn't signed in on this computer. Sign in opens your browser to approve it."
+            return ("alf isn't signed in on this computer. Sign in shows a link and a code: approve it in any "
+                    "browser where you're signed in to Alf (it opens one for you when it can).")
         return (
             f"There's no alf.toml in {self.folder_label} yet. Launching puts it on Alf: a project, "
             "its databases, an alf.toml beside the code, and its first deploy. alf asks what it needs."
@@ -173,6 +198,19 @@ class DeployScreen(ModalScreen[Run | None]):
     def _check_signed_in(self) -> None:
         if alf.signed_in() is False:
             self.app.call_from_thread(self._show_login)
+            return
+        if self.state == "deploy":
+            missing = alf.missing_projects(self.configs)
+            if missing:
+                self.app.call_from_thread(self._set_missing, missing)
+
+    def _set_missing(self, missing: set[Path]) -> None:
+        if self.is_attached and self.state == "deploy":
+            self.missing = missing
+            self._mode_changed()
+
+    def _is_missing(self) -> bool:
+        return self.state == "deploy" and self._config().path in self.missing
 
     async def _show_login(self) -> None:
         if not self.is_attached:
@@ -186,11 +224,23 @@ class DeployScreen(ModalScreen[Run | None]):
         return (pressed.name if pressed else None) or "live"
 
     @on(RadioSet.Changed, "#alf-mode")
+    @on(Select.Changed, "#alf-config")
     def _mode_changed(self) -> None:
         mode = self._mode()
         self.query_one("#alf-mode-help", Static).update(alf.MODES[mode][1])
         self.query_one("#alf-preview-box").display = mode == "preview"
-        self.query_one("#alf-deploy", Button).label = "Show plan" if mode == "plan" else "Deploy"
+        missing = self._is_missing()
+        note = self.query_one("#alf-missing", Static)
+        note.display = missing
+        if missing:
+            cfg = self._config()
+            note.update(
+                f"{cfg.project} isn't on Alf anymore: it was deleted, or alf.toml names another organization. "
+                "Create it again sets it up from what alf.toml describes (alf launch), and deploys it."
+            )
+        self.query_one("#deploy-form").display = not missing
+        label = "Create it again" if missing else "Show plan" if mode == "plan" else "Deploy"
+        self.query_one("#alf-deploy", Button).label = label
 
     def _config(self) -> alf.Config:
         if len(self.configs) > 1:
@@ -200,6 +250,9 @@ class DeployScreen(ModalScreen[Run | None]):
     @on(Button.Pressed, "#alf-deploy")
     def _deploy(self) -> None:
         cfg, mode = self._config(), self._mode()
+        if self._is_missing():
+            self.dismiss(Run(cfg.folder, alf.launch_argv(), f"alf launch · {cfg.project}", "launch"))
+            return
         preview = self.query_one("#alf-preview", Input).value.strip() or "preview"
         argv = alf.deploy_argv(mode, self.query_one("#alf-message", Input).value, preview)
         what = {"live": "", "plan": " (plan)", "candidate": " (candidate)", "preview": f" (preview {preview})"}[mode]
@@ -215,7 +268,7 @@ class DeployScreen(ModalScreen[Run | None]):
 
     @on(Button.Pressed, "#alf-login")
     def _login(self) -> None:
-        self.dismiss(Run(self.folder, [alf.cli() or "alf", "login"], "Signing alf in", "setup"))
+        self.dismiss(Run(self.folder, alf.login_argv(), "Signing alf in", "setup"))
 
     @on(Button.Pressed, "#alf-dashboard")
     def _dashboard(self) -> None:
@@ -223,11 +276,7 @@ class DeployScreen(ModalScreen[Run | None]):
 
     @work(thread=True)
     def open_dashboard(self, cfg: alf.Config | None) -> None:
-        import webbrowser
-
-        url = alf.dashboard_url(cfg)
-        webbrowser.open(url)
-        self.app.call_from_thread(self.notify, f"Opened {url}", timeout=3)
+        open_link(self.app, alf.dashboard_url(cfg))
 
     @on(Button.Pressed, "#cancel")
     def _cancel(self) -> None:

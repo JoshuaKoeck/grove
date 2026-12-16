@@ -127,3 +127,31 @@ async def test_without_alf_it_installs_it_then_carries_on(env, tmp_path, monkeyp
         assert await wait_for(pilot, lambda: isinstance(app.screen, DeployScreen), timeout=20)
         assert app.screen.state == "deploy"
         assert exe.exists() and "Installed" in app.terms[ALF_SETUP].session.text()
+
+
+async def test_a_deleted_project_can_be_made_again(env, monkeypatch):
+    add_alf_toml(env.root)
+    monkeypatch.setattr(alf, "cli", lambda: "alf")
+    monkeypatch.setattr(alf, "signed_in", lambda: True)
+    monkeypatch.setattr(alf, "missing_projects", lambda configs: {c.path for c in configs})
+    app = GroveApp(git.find_repo(env.root))
+    ran = []
+    app.open_interactive = lambda argv, cwd, label, key=None: ran.append((argv, cwd))  # type: ignore[method-assign]
+    async with app.run_test(size=(140, 40)) as pilot:
+        await pilot.pause(0.5)
+        await click(pilot, "#btn-alf")
+        assert await wait_for(pilot, lambda: str(app.screen.query_one("#alf-deploy").label) == "Create it again")
+        assert "shop isn't on Alf anymore" in str(app.screen.query_one("#alf-missing").render())
+        await click(pilot, "#alf-deploy")
+        assert await wait_for(pilot, lambda: bool(ran))
+    assert ran == [(["alf", "launch"], env.root / "app")]
+
+
+def test_no_browser_shows_the_link(monkeypatch):
+    from grove import compat
+
+    monkeypatch.setenv("SSH_CONNECTION", "10.0.0.1 22 10.0.0.2 22")
+    monkeypatch.setattr(alf, "cli", lambda: "alf")
+    assert not compat.can_open_browser() and not compat.open_url("https://runalf.com")
+    assert alf.login_argv() == ["alf", "login", "--no-browser"]
+    assert alf.install_argv()[-1].endswith("login --no-browser") or "login --no-browser" in alf.install_argv()[-1]
