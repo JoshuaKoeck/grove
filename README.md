@@ -108,6 +108,7 @@ Chats, **Open …** in a worktree, **Shell** and terminal editors open in a pane
 - Sessions keep running when you open something else. A green dot on a chat (and **● Claude Code** on a worktree's button) means it's still going; click it to come back.
 - Scroll up for earlier output. Full-screen programs get the wheel as they would in a terminal.
 - **Drag to select** text and it's copied when you let go. A double click takes a word (a whole path or link), a triple click the line. In a program that uses the mouse itself, hold shift while dragging.
+- **What a program in the panel copies** (OSC 52, as Textual apps, vim and tmux do) goes on your clipboard, as in a terminal. So grove on another computer, opened in this grove's panel, copies to this one.
 - **■ Stop** ends the program, **↻ Restart** starts it again (a chat picks its conversation back up), **✕ Close** ends it and closes the page. Quitting grove ends them all, after asking.
 
 Prefer the agent in your own terminal? Set `open_mode` in config.toml (below).
@@ -139,6 +140,12 @@ An [Alf computer](https://runalf.com/docs/computers) is a Linux machine of your 
 3. Starts grove there in a tmux session called `grove`. Close the panel and it keeps running. **Open grove on it** (the same dialog) or `alf ssh <name> -t tmux attach -t grove` from any computer brings it back.
 
 grove on the computer offers to install the agent it needs, like anywhere else. Its **✕** hides the card for good (`alf_ad = false` in config.toml); it never shows on an Alf computer itself.
+
+## Copying, over SSH too
+
+grove puts what you copy on the clipboard every way it can: your terminal's (OSC 52, which reaches the computer in front of you over SSH, through GNU screen too), tmux's (`tmux load-buffer -w`, which tmux passes on to your terminal), and the computer grove runs on (`pbcopy`, `clip`, `wl-copy`, `xclip`).
+
+Over SSH, it's up to your terminal to take it. iTerm2 asks for **Settings → General → Selection → Applications in terminal may access clipboard**; kitty, WezTerm, Ghostty, Alacritty, foot and Windows Terminal take it as they are; macOS Terminal can't. When yours doesn't, press **F7** (or **⌶ Select** above a panel): grove hands the mouse to your terminal, so you select and copy with it as usual, and any key gives it back.
 
 ## Tools grove uses
 

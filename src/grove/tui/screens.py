@@ -771,6 +771,40 @@ class SettingsScreen(Screen[None]):
         self.dismiss(None)
 
 
+class NativeSelectScreen(ModalScreen[None]):
+    """grove lets go of the mouse, so your terminal's own selection and copy work (⌘C, ctrl+shift+C).
+    Nothing changes on screen but a line at the bottom; any key gives the mouse back."""
+
+    DEFAULT_CSS = """
+    NativeSelectScreen #native-bar {
+        dock: bottom; width: 100%; height: 1; padding: 0 1;
+        background: #F2B950; color: #11141B; text-style: bold;
+    }
+    """
+
+    def compose(self) -> ComposeResult:
+        yield Static("Your terminal has the mouse: select and copy with it as usual. Any key gives it back to grove.",
+                     id="native-bar")
+
+    def on_mount(self) -> None:
+        driver = self.app._driver
+        if driver is None or not hasattr(driver, "_disable_mouse_support"):
+            self.app.notify("This terminal can't hand the mouse back", severity="warning")
+            self.dismiss(None)
+            return
+        driver._disable_mouse_support()
+
+    def on_unmount(self) -> None:
+        driver = self.app._driver
+        if driver is not None and hasattr(driver, "_enable_mouse_support"):
+            driver._enable_mouse_support()
+
+    def on_key(self, event) -> None:
+        event.stop()
+        event.prevent_default()
+        self.dismiss(None)
+
+
 class HelpScreen(ModalScreen[None]):
     TEXT = """\
 [b]Chats[/b] (top left) are plain agent sessions in the main checkout, as if you
@@ -780,6 +814,8 @@ Click one to open it, + for another, ⋯ to rename, start over or remove one.
 Chats, Open, Shell and deploys run in a [b]terminal panel[/b] inside grove. Every key
 goes to the program there; click outside it or press ctrl+] to come back.
 Drag over its text to copy it (double click: a word, triple: the line).
+Over SSH, and copies don't reach your clipboard? F7 hands the mouse to your
+terminal, to select and copy with it; any key gives it back.
 
 [b]▟▙ alf[/b] (top bar) and [b]▟▙ Deploy[/b] (a worktree) deploy to Alf: live, as a
 candidate, or to a preview of the worktree's own. The first time, it installs

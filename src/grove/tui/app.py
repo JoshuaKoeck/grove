@@ -7,6 +7,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -55,6 +56,7 @@ from .deploy import DeployScreen, Run, mark as alf_mark, open_link
 from .terminal import TerminalView
 from .computer import AD_HEIGHT, AD_WIDTH, AlfAd, ComputerRun, ComputerScreen
 from .tools import ToolsScreen
+from .screens import NativeSelectScreen
 from .widgets import PIN, ChatRow, TaskItem, WorktreeItem, WtCard, WtView, pill
 
 KIND_SHORT = [("Prompt", "prompt"), ("Shell", "shell")]
@@ -106,6 +108,7 @@ class GroveApp(App[None]):
         Binding("s", "settings", "Settings"),
         Binding("question_mark", "help", "Help"),
         Binding("q", "quit", "Quit"),
+        Binding("f7", "native_select", "Select with your terminal", show=False, priority=True),
     ]
 
     def __init__(self, repo: git.Repo) -> None:
@@ -120,6 +123,8 @@ class GroveApp(App[None]):
         self._term_n = 0
         self._alf_after_setup: Path | None = None  # the folder to deploy once alf is set up
         self._after_exit: dict = {}  # terminal key -> what to do when it ends (called with its exit code)
+        self._chat_restarted: set[str] = set()  # chats started afresh after "No conversation found"
+        self._told_remote_copy = False
         self._chat_sig: object = None
         self.wts: list[git.Worktree] = []
         self.states: dict[Path, WtState] = {}
@@ -190,6 +195,9 @@ class GroveApp(App[None]):
                         hint = Static("ctrl+] leaves", id="term-hint")
                         hint.tooltip = "Click outside or press ctrl+] to get back to grove. Scroll up for earlier output."
                         yield hint
+                        yield Button("⌶ Select", id="term-select", compact=True, classes="chip ghost",
+                                     tooltip="Hand the mouse to your terminal, to select and copy with it (F7; any key "
+                                             "gives it back). For when copying doesn't reach your clipboard, as over SSH")
                         yield Button("Dashboard ↗", id="term-dashboard", compact=True, classes="chip",
                                      tooltip="The project in Alf's dashboard: promote or discard a candidate there")
                         yield Button("↻ Restart", id="term-restart", compact=True, classes="chip")
@@ -1188,6 +1196,8 @@ class GroveApp(App[None]):
         then = self._after_exit.pop(view.key, None)
         if then is not None:
             then(event.code)
+        if view.key.startswith("chat:") and event.code and view.session and chats.NOT_SAVED in view.session.text():
+            self._restart_unsaved_chat(view.key.removeprefix("chat:"))
         if view.key.startswith("alf:") and event.code and view.session and alf.MISSING in view.session.text():
             self._offer_relaunch(view)
         if event.view.key == ALF_SETUP and self._alf_after_setup is not None:
@@ -1308,6 +1318,47 @@ class GroveApp(App[None]):
         label = agent.label if chat.name == agent.label else f"{agent.label} · {chat.name}"
         self.open_interactive(argv, self.repo.root, label, f"chat:{chat.id}")
         self.call_later(self.tick)
+
+    # ------------------------------------------------------------ clipboard
+
+    def copy_to_clipboard(self, text: str) -> None:
+        """Every way there is, as no one way works everywhere: your terminal's clipboard (OSC 52, which
+        reaches the computer in front of you over SSH; through GNU screen's passthrough), tmux's (which
+        passes it on to your terminal), and this computer's own (pbcopy, clip, wl-copy, xclip)."""
+        self._clipboard = text
+        if self._driver is not None:
+            self._driver.write(compat.osc52(text))
+        threading.Thread(target=self._copy_elsewhere, args=(text,), daemon=True).start()
+        if compat.is_remote() and not self._told_remote_copy:
+            self._told_remote_copy = True
+            self.notify(
+                "Over SSH, a copy goes through your terminal. Not on your clipboard? Your terminal didn't take it "
+                "(macOS Terminal can't; iTerm2: Settings → General → Selection → let apps access the clipboard). "
+                "F7 hands the mouse to your terminal, to select and copy with it.",
+                title="Copied", timeout=12,
+            )
+
+    @staticmethod
+    def _copy_elsewhere(text: str) -> None:
+        compat.tmux_copy(text)
+        compat.copy_text(text)
+
+    def action_native_select(self) -> None:
+        """Your terminal's own selection, for when grove's copy can't reach your clipboard."""
+        if isinstance(self.screen, NativeSelectScreen):
+            self.screen.dismiss(None)  # F7 again: back to grove
+        else:
+            self.push_screen(NativeSelectScreen())
+
+    def _restart_unsaved_chat(self, chat_id: str) -> None:
+        """Claude Code never saved this chat's conversation (nothing was said in it): start it afresh, once."""
+        if chat_id in self._chat_restarted:
+            return
+        self._chat_restarted.add(chat_id)
+        self.chats.new_conversation(chat_id)
+        self.notify("Nothing was said in that chat before, so there was no conversation to reopen: starting it fresh",
+                    timeout=5)
+        self.open_chat(chat_id)
 
     @on(ChatRow.Open)
     def _chat_row_open(self, event: ChatRow.Open) -> None:
@@ -1675,6 +1726,7 @@ class GroveApp(App[None]):
             "ad-setup": self.action_alf_computer,
             "ad-more": self._ad_more,
             "ad-close": self._ad_close,
+            "term-select": self.action_native_select,
         }
         fn = handlers.get(event.button.id or "")
         if fn:

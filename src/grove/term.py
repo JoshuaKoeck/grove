@@ -7,7 +7,9 @@ Windows uses ConPTY through pywinpty.
 
 from __future__ import annotations
 
+import base64
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -44,6 +46,34 @@ def supported() -> bool:
     return True
 
 
+# A program asking the terminal to put text on the clipboard (OSC 52): ESC ] 52 ; <where> ; <base64> BEL|ST
+OSC52 = re.compile(rb"\x1b\]52;[^;\x07\x1b]*;([^\x07\x1b]*)(?:\x07|\x1b\\)")
+OSC52_START = b"\x1b]52;"
+OSC52_OPEN = re.compile(rb"\x1b\]52;[^;\x07\x1b]*(?:;[^\x07\x1b]*)?\x1b?\Z")  # can still be finished
+OSC52_MAX = 8 * 1024 * 1024  # an unfinished one longer than this is dropped
+
+
+def clipboard_writes(buf: bytes) -> tuple[list[str], bytes]:
+    """The texts programs copied (OSC 52) in buf, and the start of one not finished yet (for the
+    next read). Asking to read the clipboard ("?") is ignored: a program in the panel never gets it."""
+    texts = []
+    for m in OSC52.finditer(buf):
+        payload = m.group(1)
+        if not payload or payload == b"?":
+            continue
+        try:
+            texts.append(base64.b64decode(payload, validate=False).decode("utf-8", "replace"))
+        except (ValueError, TypeError):
+            continue
+    start = buf.rfind(OSC52_START)
+    if start != -1 and OSC52_OPEN.match(buf, start) and len(buf) - start <= OSC52_MAX:
+        return texts, buf[start:]
+    for k in range(len(OSC52_START) - 1, 0, -1):  # the read ended inside "ESC ] 5 2 ;"
+        if buf.endswith(OSC52_START[:k]):
+            return texts, buf[-k:]
+    return texts, b""
+
+
 class Screen(pyte.HistoryScreen):
     """pyte's screen plus what agents' terminal apps use: the alternate screen, answers to their
     queries, a title and the bell. Scrollback only keeps the main screen."""
@@ -58,6 +88,31 @@ class Screen(pyte.HistoryScreen):
 
     def write_process_input(self, data: str) -> None:
         self._reply(data)
+
+    def resize(self, lines: int | None = None, columns: int | None = None) -> None:
+        """Shrink as terminals do: drop the empty rows below the cursor first, then scroll the rest
+        off the top into the scrollback (pyte drops them from the top, lost, even when they hold
+        everything on screen and the rows below are empty)."""
+        lines = lines or self.lines
+        if lines < self.lines:
+            old = self.lines
+            below = max(0, old - 1 - self.cursor.y)
+            cut = min(below, old - lines)  # empty rows under the cursor: just go
+            for y in range(old - cut, old):
+                self.buffer.pop(y, None)
+            extra = old - cut - lines  # rows that still don't fit: into the scrollback
+            if extra > 0:
+                if not self.alt:
+                    for y in range(extra):
+                        self.history.top.append(self.buffer[y])
+                rows = {y - extra: self.buffer[y] for y in range(extra, old - cut) if y in self.buffer}
+                self.buffer.clear()
+                self.buffer.update(rows)
+                self.cursor.y = max(0, self.cursor.y - extra)
+            self.lines = lines
+            self.dirty.update(range(lines))
+            self.set_margins()
+        super().resize(lines, columns)
 
     def set_title(self, param: str) -> None:
         self.title = param
@@ -261,6 +316,7 @@ class Session:
         on_output: Callable[[], None] = lambda: None,
         on_exit: Callable[[int], None] = lambda code: None,
         env: dict[str, str] | None = None,
+        on_copy: Callable[[str], None] = lambda text: None,
     ) -> None:
         self.argv = argv
         self.lock = threading.RLock()
@@ -269,6 +325,8 @@ class Session:
         self.exit_code: int | None = None
         self._on_output = on_output
         self._on_exit = on_exit
+        self._on_copy = on_copy
+        self._osc = b""  # the start of an OSC 52 not finished in the last read
         env = dict(os.environ if env is None else env)
         env.update(TERM="xterm-256color", COLORTERM="truecolor")
         # COLUMNS / LINES would win over the terminal's size, and not follow a resize
@@ -287,12 +345,22 @@ class Session:
                 break
             with self.lock:
                 self.stream.feed(data)
+            self._clipboard(data)
             self._on_output()
         code = self.pty.wait()
         self.pty.close()
         self.exit_code = code
         self.alive = False
         self._on_exit(code)
+
+    def _clipboard(self, data: bytes | str) -> None:
+        """Pass on what programs copy (OSC 52), as a terminal does: grove inside, over SSH, say."""
+        raw = data.encode("utf-8", "replace") if isinstance(data, str) else data
+        if not self._osc and OSC52_START not in raw and b"\x1b" not in raw[-len(OSC52_START):]:
+            return
+        texts, self._osc = clipboard_writes(self._osc + raw)
+        for text in texts:
+            self._on_copy(text)
 
     def write(self, data: str) -> None:
         if self.alive and data:

@@ -131,22 +131,25 @@ def _args(template: str, session: str) -> list[str]:
     return [a.replace("{session}", session) for a in shlex.split(template)]
 
 
-def claude_session_saved(session: str) -> bool | None:
-    """Whether Claude Code saved a conversation under this id (None: can't tell).
+NOT_SAVED = "No conversation found with session ID"  # what claude --resume says about one it never saved
 
-    It saves one only once something is said, so a chat opened just to run /mcp has none yet."""
-    base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
-    if not base.is_dir():
-        return None
-    return any(base.glob(f"*/{session}.jsonl"))
+
+def claude_session_saved(session: str) -> bool:
+    """Whether Claude Code saved a conversation under this id.
+
+    It saves one only once something is said, so a chat opened just to sign in, trust the folder or
+    run /mcp has none yet. No projects folder at all (a new machine) means nothing's saved either."""
+    configured = os.environ.get("CLAUDE_CONFIG_DIR")
+    homes = [Path(configured)] if configured else [Path.home() / ".claude", Path.home() / ".config" / "claude"]
+    return any(any((h / "projects").glob(f"*/{session}.jsonl")) for h in homes if (h / "projects").is_dir())
 
 
 def command(agent: Agent, chat: Chat) -> list[str]:
     """What to run to open the chat: start its conversation, or pick it up again."""
     base = shlex.split(agent.interactive)
     if agent.chat_start and "{session}" in agent.chat_start and chat.session:
-        saved = claude_session_saved(chat.session) if Path(base[0]).stem.lower() == "claude" else None
-        started = saved if saved is not None else chat.opened > 0
+        claude = Path(base[0]).stem.lower() == "claude"
+        started = claude_session_saved(chat.session) if claude else chat.opened > 0
         if started and agent.chat_resume:
             return base + _args(agent.chat_resume, chat.session)
         return base + _args(agent.chat_start, chat.session)

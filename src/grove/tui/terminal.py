@@ -12,7 +12,7 @@ from textual.message import Message
 from textual.strip import Strip
 from textual.widget import Widget
 
-from .. import compat, term
+from .. import term
 
 ANSI = {
     "black": 0, "red": 1, "green": 2, "brown": 3, "yellow": 3, "blue": 4, "magenta": 5, "cyan": 6, "white": 7,
@@ -155,11 +155,19 @@ class TerminalView(Widget, can_focus=True):
     def _start(self, rows: int, cols: int) -> None:
         try:
             self.session = term.Session(
-                self.argv, str(self.cwd), rows, cols, on_output=self._dirty.set, on_exit=self._exited
+                self.argv, str(self.cwd), rows, cols, on_output=self._dirty.set, on_exit=self._exited,
+                on_copy=self._program_copied,
             )
         except OSError as e:
             self.error = f"Couldn't start {self.argv[0]}: {e.strerror or e}"
             self.post_message(self.Exited(self, 127))
+
+    def _program_copied(self, text: str) -> None:
+        """The program copied something (OSC 52): onto the clipboard, as a terminal would."""
+        try:
+            self.app.call_from_thread(self.app.copy_to_clipboard, text)
+        except RuntimeError:
+            pass  # grove is closing
 
     def _exited(self, code: int) -> None:
         self._dirty.set()
@@ -422,8 +430,7 @@ class TerminalView(Widget, can_focus=True):
         text = self.selected_text()
         if not text.strip():
             return
-        self.app.copy_to_clipboard(text)  # the terminal's clipboard (OSC 52): works over SSH too
-        threading.Thread(target=compat.copy_text, args=(text,), daemon=True).start()
+        self.app.copy_to_clipboard(text)  # every way there is: see GroveApp.copy_to_clipboard
         n = text.count("\n") + 1
         self.notify(f"Copied {n} lines" if n > 1 else "Copied", timeout=1.5)
 

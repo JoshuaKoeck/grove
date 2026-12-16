@@ -66,6 +66,10 @@ if [ -z "$(git config --global user.email)" ] && command -v gh >/dev/null && gh 
   git config --global user.email "$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')"
 fi
 
+# What grove copies in tmux goes on to your own computer's clipboard (OSC 52), not only tmux's.
+grep -qs "set-clipboard" ~/.tmux.conf || echo "set -g set-clipboard on" >> ~/.tmux.conf
+tmux set-option -g set-clipboard on 2>/dev/null || true
+
 cd "$dir" || exit 1
 say "Starting grove in tmux, so it keeps running after you disconnect"
 exec tmux new-session -A -s SESSION_NAME "GROVE_ON_ALF=1 grove"

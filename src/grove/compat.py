@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import functools
 import os
 import shutil
@@ -228,6 +229,32 @@ def copy_text(text: str) -> bool:
         return subprocess.run(argv, input=data, capture_output=True, timeout=3).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
+
+
+def is_remote() -> bool:
+    """Over SSH: this computer's clipboard and browser aren't the ones in front of you."""
+    return bool(os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY"))
+
+
+def osc52(text: str) -> str:
+    """The escape that asks the terminal to put text on its clipboard (OSC 52), the one in front of
+    you, even over SSH. Inside GNU screen it goes through screen's passthrough, in pieces it allows."""
+    seq = "\x1b]52;c;" + base64.b64encode(text.encode("utf-8")).decode("ascii") + "\a"
+    if os.environ.get("STY") and not os.environ.get("TMUX"):
+        return "".join(f"\x1bP{seq[i:i + 76]}\x1b\\" for i in range(0, len(seq), 76))
+    return seq
+
+
+def tmux_copy(text: str) -> bool:
+    """Inside tmux, its buffer and, with -w, your terminal's clipboard: tmux doesn't pass on a
+    program's own OSC 52 unless set-clipboard is on (it's off for programs by default)."""
+    if not os.environ.get("TMUX") or not shutil.which("tmux"):
+        return False
+    try:
+        r = subprocess.run(["tmux", "load-buffer", "-w", "-"], input=text.encode("utf-8"), capture_output=True, timeout=3)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0
 
 
 def can_open_browser() -> bool:

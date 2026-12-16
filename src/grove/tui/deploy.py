@@ -74,8 +74,6 @@ def logo() -> Text:
 def open_link(app, url: str) -> None:
     """Open a link in the browser; with none here (SSH, a sandbox), copy it and show it. Any thread."""
     opened = compat.open_url(url)
-    if not opened:
-        compat.copy_text(url)
 
     def tell() -> None:
         if opened:

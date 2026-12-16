@@ -242,6 +242,11 @@ ModalScreen {
     align: center middle;
     background: $background 75%;
 }
+
+/* F7: your terminal selects, so what's behind must stay as it is */
+NativeSelectScreen {
+    background: transparent;
+}
 #dialog {
     width: 66;
     height: auto;

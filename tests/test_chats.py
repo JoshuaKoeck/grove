@@ -1,6 +1,10 @@
+import sys
 import time
+from pathlib import Path
 
-from grove import chats, git
+import pytest
+
+from grove import chats, git, term
 from grove.chats import Chat, Chats
 from grove.config import Agent
 from grove.tui.app import GroveApp
@@ -67,6 +71,12 @@ def test_claude_chats_keep_their_own_conversation(tmp_path, monkeypatch):
     # first open: start a conversation with grove's id for it
     assert chats.command(CLAUDE, chat) == ["claude", "--session-id", "1111-2222"]
 
+    # opened before on a new machine, where Claude Code hasn't saved anything anywhere yet (only signed
+    # in, or trusted the folder): there's nothing to resume, so start it again
+    chat.opened = time.time()
+    assert not (tmp_path / "claude").exists()
+    assert chats.command(CLAUDE, chat) == ["claude", "--session-id", "1111-2222"]
+
     # opened before, but Claude never saved it (only /mcp, nothing said): start it again
     (tmp_path / "claude" / "projects" / "-repo").mkdir(parents=True)
     chat.opened = time.time()
@@ -123,3 +133,51 @@ async def test_chats_in_the_sidebar(env):
         await pilot.press("c")
         assert await wait_for(pilot, lambda: len(opened) == 3)
         assert opened[-1][1] == "Fake"
+
+
+FAKE_CLAUDE = """
+import sys, time
+if "--resume" in sys.argv:
+    print("No conversation found with session ID: " + sys.argv[-1])
+    sys.exit(1)
+print("started " + sys.argv[-1], flush=True)
+time.sleep(30)
+"""
+
+
+@pytest.mark.skipif(not term.supported(), reason="no pseudo-terminal support here")
+async def test_a_chat_with_nothing_saved_starts_afresh(env, tmp_path):
+    """Resuming a conversation Claude Code never saved fails: grove starts the chat fresh instead."""
+    script = tmp_path / "fake_claude.py"
+    script.write_text(FAKE_CLAUDE)
+    py = Path(sys.executable).as_posix()
+    cfg = env.config / "config.toml"
+    cfg.write_text(cfg.read_text() + f"""
+[agents.fc]
+label = "FC"
+interactive = "'{py}' '{script.as_posix()}'"
+resume = "true"
+run = "true {{prompt}}"
+run_continue = "true {{prompt}}"
+chat_start = "--session-id {{session}}"
+chat_resume = "--resume {{session}}"
+""")
+    app = GroveApp(git.find_repo(env.root))
+    chat = app.chats.add("c", "fc")
+    app.chats.opened(chat.id)  # opened before: grove would resume it
+    async with app.run_test(size=(140, 40)) as pilot:
+        await pilot.pause(0.5)
+        app.open_chat(chat.id)
+
+        def fresh():
+            view = app.terms.get(f"chat:{chat.id}")
+            now = app.chats.get(chat.id)
+            return bool(view and view.session and now.session != chat.session
+                        and f"started {now.session}" in view.session.text())
+
+        deadline = time.time() + 15
+        while time.time() < deadline and not fresh():
+            await pilot.pause(0.2)
+        assert fresh()
+        for view in app.terms.values():
+            view.terminate()

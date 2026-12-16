@@ -52,6 +52,20 @@ def test_screen_keeps_the_main_screen_under_a_full_screen_app():
     assert not screen.alt
 
 
+def test_shrinking_keeps_what_is_on_screen():
+    """Like a terminal: the empty rows under the cursor go first, then the top rows scroll into the scrollback."""
+    screen = term.Screen(20, 6, lambda data: None)
+    stream = term.pyte.Stream(screen)
+    stream.feed("started\r\n")
+    screen.resize(5, 20)  # the panel lost a row: nothing's lost
+    assert screen.display[0].rstrip() == "started" and screen.cursor.y == 1
+    screen.resize(6, 20)
+    stream.feed("a\r\nb\r\nc\r\nd\r\ne")  # now the screen's full, the cursor at the bottom
+    screen.resize(4, 20)
+    assert [l.rstrip() for l in screen.display] == ["b", "c", "d", "e"] and screen.cursor.y == 3
+    assert ["".join(ch.data for ch in row.values()).rstrip() for row in screen.history.top] == ["started", "a"]
+
+
 def test_a_program_runs_in_a_session():
     out = []
     s = term.Session(ECHO, ".", 10, 60, on_exit=out.append)
