@@ -43,12 +43,14 @@ def fake_path(tmp_path, monkeypatch):
 
 
 def sh_git(path: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["/bin/sh", "-c", "git --version"], capture_output=True, text=True, env={**os.environ, "PATH": path})
+    """`git --version` run the way a shell task runs (bash; it stops at the first git it finds)."""
+    argv = compat.shell_argv("git --version")
+    return subprocess.run(argv, capture_output=True, text=True, env={**os.environ, "PATH": path})
 
 
 def test_tasks_get_a_git_that_runs_when_the_first_one_cannot(fake_path):
     path = fake_path(broken_first=True)
-    assert sh_git(path).returncode != 0  # sh stops at the broken git: why `git push` tasks failed
+    assert sh_git(path).returncode != 0  # bash stops at the broken git: why `git push` tasks failed
 
     fix = compat.git_fix_dir()
     assert fix is not None
