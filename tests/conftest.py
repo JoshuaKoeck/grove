@@ -54,6 +54,12 @@ def env(tmp_path, monkeypatch):
     )
     (cfg / "tasks.toml").write_text("")
     monkeypatch.setenv("GROVE_CONFIG_DIR", str(cfg))
+    # Not on an Alf computer, even when the tests run on one: else each server shares its ports
+    # there for real (`computer share`), and its links change under the test.
+    from grove.web import preview
+
+    monkeypatch.setattr(preview, "on_alf", lambda: False)
+    monkeypatch.delenv("GROVE_ON_ALF", raising=False)
 
     repo = tmp_path / "proj"
     repo.mkdir()
