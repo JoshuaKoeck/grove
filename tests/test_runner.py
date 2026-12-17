@@ -125,7 +125,7 @@ def test_failure_stops_queue(env):
     assert [t.status for t in st.tasks] == ["failed", "pending"]
     assert st.tasks[0].exit_code == 3
     assert st.paused and st.last_event == "failed"
-    assert "exit code 3" in store.log_path(path, st.tasks[0].id).read_text()
+    assert "exit code 3" in store.log_path(path, st.tasks[0].id).read_text(encoding="utf-8")
 
     # retry clears the pause and runs it again (it still fails)
     actions.skip(store, path, st.tasks[0].id)
@@ -380,13 +380,13 @@ def test_a_feature_runs_on_the_model_you_picked(env):
     store = Store(repo.state_root)
     task = actions.add_task(repo, settings, path, "prompt", "one", start=False)
     runner.run(repo.root, path)
-    assert "ARGS one\n" in store.log_path(path, task.id).read_text()  # no model: the agent's default
+    assert "ARGS one\n" in store.log_path(path, task.id).read_text(encoding="utf-8")  # no model: the agent's default
 
     with store.edit(path) as st:
         st.model = "small"
     task = actions.add_task(repo, settings, path, "prompt", "two", start=False)
     runner.run(repo.root, path)
-    log = store.log_path(path, task.id).read_text()
+    log = store.log_path(path, task.id).read_text(encoding="utf-8")
     assert "▶ Argv · small" in log and "ARGS two --model small" in log
 
 
@@ -480,7 +480,7 @@ def test_a_prompt_claude_finished_is_done_even_if_it_was_ended_after(env):
     runner.run(repo.root, path)
     st = store.load(path)
     assert st.task(done.id).status == "done" and not st.paused
-    log = store.log_path(path, done.id).read_text()
+    log = store.log_path(path, done.id).read_text(encoding="utf-8")
     assert "✓ Claude finished" in log and "after Claude had finished: counted as done" in log
 
     broke = actions.add_task(repo, settings, path, "prompt", "AGENT_ERROR please", start=False)
