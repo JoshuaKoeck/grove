@@ -449,3 +449,41 @@ def test_the_built_in_flow_from_branch_to_green_ci(env, monkeypatch):
     pushed = subprocess.run(["git", "ls-remote", str(remote), "feat"], capture_output=True, text=True).stdout
     assert pushed.startswith(head)  # the fix is pushed, so CI ran on it
     assert (path / "fixed.txt").exists()
+
+
+STREAM_AGENT = """import json, os, signal, sys
+ok = "AGENT_ERROR" not in sys.argv[1]
+print(json.dumps({"type": "result", "subtype": "success" if ok else "error_during_execution", "is_error": not ok,
+                  "duration_ms": 1000, "num_turns": 1, "result": "done" if ok else "it broke"}), flush=True)
+if hasattr(signal, "SIGTERM") and os.name != "nt":
+    os.kill(os.getpid(), signal.SIGTERM)  # ended after its result, like a session waiting on a background job
+sys.exit(143)
+"""
+
+
+def test_a_prompt_claude_finished_is_done_even_if_it_was_ended_after(env):
+    script = env.root.parent / "stream_agent.py"
+    script.write_text(STREAM_AGENT)
+    py, agent = Path(sys.executable).as_posix(), script.as_posix()
+    cfg = env.config / "config.toml"
+    cfg.write_text(cfg.read_text() + textwrap.dedent(f"""
+        [agents.stream]
+        label = "Stream"
+        run = "'{py}' '{agent}' {{prompt}}"
+        output = "claude-stream-json"
+        """))
+    repo = git.find_repo(env.root)
+    settings = config.load_settings()
+    path = actions.create_worktree(repo, settings, "feat", base="main", agent="stream")
+    store = Store(repo.state_root)
+    done = actions.add_task(repo, settings, path, "prompt", "do it", start=False)
+    runner.run(repo.root, path)
+    st = store.load(path)
+    assert st.task(done.id).status == "done" and not st.paused
+    log = store.log_path(path, done.id).read_text()
+    assert "✓ Claude finished" in log and "after Claude had finished: counted as done" in log
+
+    broke = actions.add_task(repo, settings, path, "prompt", "AGENT_ERROR please", start=False)
+    runner.run(repo.root, path)
+    st = store.load(path)
+    assert st.task(broke.id).status == "failed" and st.paused  # an error it reported still fails
