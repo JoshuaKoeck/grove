@@ -501,11 +501,12 @@ function featureView(wt) {
     h("div.scroll", h("div.qhead", "Queue ", qtitle, clearBtn), list, qempty),
     hold,
     h("div.composer", composer.el, defaults));
+  const queueGrip = grip(queueCol, "queue", 260, (box) => box.width - 320);
   const tabsBar = h("div.tabs");
   const body = h("div.tab-body");
   const pane = h("div.pane", tabsBar, body);
   const head = h("div.view-head");
-  const el = h("div.view", head, h("div.feature", queueCol, pane));
+  const el = h("div.view", head, h("div.feature", queueCol, queueGrip, pane));
   let tabObj = null, tabName = "";
   const state = { pick: null }; // the task whose output is shown (null: follow along)
 
@@ -944,7 +945,7 @@ function changesTab(wt) {
   const tree = h("div.ftree");
   const diff = h("div.diff");
   const count = h("span.muted");
-  const box = h("div.changes", tree, diff);
+  const box = h("div.changes", tree, grip(tree, "ftree", 160, (b) => b.width - 240), diff);
   const el = h("div.view.changes-view", h("div.subbar", h("span", "Changes:"), pickSel, count, h("span.grow"), h("button.small.ghost", { onclick: () => load(), title: "Look again" }, "↻"), fullBtn), box);
   let pick = "", file = "", files = [], last = 0, dead = false, loading = false;
   const esc2 = (e) => { if (e.key === "Escape" && el.classList.contains("full") && !$("#modal-root").children.length) large(false); };
@@ -1081,7 +1082,7 @@ function filesTab(wt) {
   const list = h("div.flist");
   const stage = h("div.stage");
   const bar = h("div.subbar");
-  const el = h("div.files", list, h("div.viewer", bar, stage));
+  const el = h("div.files", list, grip(list, "ftree", 160, (b) => b.width - 240), h("div.viewer", bar, stage));
   let items = [], sel = "", last = 0, dead = false;
   async function load() {
     try {
@@ -2103,6 +2104,41 @@ function peekExit(ms) {
 }
 document.addEventListener("pointermove", (e) => { if (isZen() && e.clientY < 48) peekExit(1500); }, { passive: true });
 $("#zen-exit").addEventListener("click", () => setZen(false));
+
+/** A handle on a column's right edge: drag it to make the column wider or narrower (double-click: back
+ * to its usual width). The width is a CSS variable (--<key>-w) on the page, kept in this browser, so
+ * columns that are drawn again keep it. max(box) is the widest it may be, from its row's size. */
+function grip(col, key, min, max) {
+  const g = h("div.grip", { title: "Drag to resize · double-click: the usual width" });
+  const prop = `--${key}-w`;
+  g.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    g.setPointerCapture(e.pointerId);
+    const left = col.getBoundingClientRect().left, row = (g.parentElement || col).getBoundingClientRect();
+    document.body.classList.add("resizing");
+    const move = (ev) => {
+      const w = Math.round(Math.max(min, Math.min(max(row), ev.clientX - left)));
+      document.documentElement.style.setProperty(prop, w + "px");
+    };
+    const up = () => {
+      g.removeEventListener("pointermove", move);
+      document.body.classList.remove("resizing");
+      const w = document.documentElement.style.getPropertyValue(prop);
+      if (w) localStorage.setItem("grove.w." + key, w);
+    };
+    g.addEventListener("pointermove", move);
+    g.addEventListener("pointerup", up, { once: true });
+    g.addEventListener("pointercancel", up, { once: true });
+  });
+  g.addEventListener("dblclick", () => { document.documentElement.style.removeProperty(prop); localStorage.removeItem("grove.w." + key); });
+  return g;
+}
+for (const key of ["side", "queue", "ftree"]) {
+  const w = localStorage.getItem("grove.w." + key);
+  if (w) document.documentElement.style.setProperty(`--${key}-w`, w);
+}
+$("#side").after(grip($("#side"), "side", 200, () => innerWidth * 0.45));
 
 function setSide(show = document.body.classList.contains("noside")) {
   document.body.classList.toggle("noside", !show);
