@@ -51,6 +51,9 @@ class Term:
         if self.session is not None:  # a next step in the same terminal (install, then sign in)
             self._output(b"\r\n")
         rows, cols = self.size
+        # one of grove's terminals: an Alf computer's ~/.bashrc mustn't start grove in it again
+        # (the session leaves TMUX out, so that hook would think it's a fresh login)
+        env = {**(os.environ if env is None else env), "GROVE_START": "0"}
         try:
             self.session = Session(self.argv, self.cwd, rows, cols, env=env, on_output=self._output,
                                    on_exit=self._exited)

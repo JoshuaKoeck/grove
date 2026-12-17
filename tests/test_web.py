@@ -18,6 +18,7 @@ import pytest
 from grove import term
 from conftest import Client
 from grove.web import render, server, ws
+from grove.web.terms import Terms
 
 
 def sh(cwd, *args):
@@ -328,6 +329,17 @@ def test_a_program_runs_in_a_session(tmp_path):
     s.write("olleh\r")
     assert ended.wait(15)
     assert b"hello" in b"".join(out) and s.exit_code == 0 and not s.alive
+
+
+@pytest.mark.skipif(not term.supported(), reason="no pseudo-terminal support here")
+def test_grove_terminals_do_not_start_grove_again(tmp_path):
+    """An Alf computer's ~/.bashrc starts grove on login unless GROVE_START=0: not in grove's own terminals."""
+    code = "import os; print('start=' + os.environ.get('GROVE_START', 'unset'))"
+    terms = Terms()
+    for env in (None, {**os.environ, "GROVE_START": "1"}):
+        t = terms.open(f"k{env is None}", [sys.executable, "-c", code], tmp_path, "check", "shell", env=env)
+        wait_for(lambda: not t.alive)
+        assert "start=0" in t.text() and t.exit_code == 0
 
 
 # ---------------------------------------------------------------- what the Output tab draws
