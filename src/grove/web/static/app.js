@@ -560,7 +560,7 @@ function featureView(wt) {
   }
 
   function drawHead(f) {
-    const sig = JSON.stringify([f.name, f.branch, f.changed, f.ahead, f.upstream, f.pinned, f.agent, f.access, f.alive, f.paused, f.running, f.pending, f.interrupted, f.session, f.terms, R().remote, f.main, f.has_access, G.st.agents.length]);
+    const sig = JSON.stringify([f.name, f.branch, f.changed, f.ahead, f.upstream, f.pinned, f.agent, f.access, f.model, f.alive, f.paused, f.running, f.pending, f.interrupted, f.session, f.terms, R().remote, f.main, f.has_access, G.st.agents.length]);
     if (head.dataset.sig === sig) return;
     head.dataset.sig = sig;
     head.textContent = "";
@@ -575,17 +575,26 @@ function featureView(wt) {
       onchange: (e) => act("feature/access", { repo: G.repo, wt, access: e.target.value }).then(() => { if (e.target.value === "all") toast(`${f.name}: the agent may now do anything on this computer without asking.`, "warn"); }) },
       G.st.access.map((a) => h("option", { value: a.key, selected: a.key === f.access }, a.label)));
     const agentOpen = f.terms.agent && G.st.terms.find((t) => t.id === f.terms.agent)?.alive;
+    const modelSw = modelToggle(f);
     head.append(
       h("h1", featureDot(f), h("span.t", { title: f.path, ondblclick: () => renameDialog(f) }, f.main ? f.branch || f.name : f.name), f.pinned ? h("span", { style: { color: "var(--star)" } }, "★") : null),
       pills,
       h("div.tools",
-        agentSel, accSel,
+        agentSel, accSel, modelSw,
         h("button" + (canRun ? ".primary" : ""), { disabled: !canRun, onclick: () => act("queue/run", { repo: G.repo, wt }), title: "Run the queue (r)" }, "▶ Run"),
         h("button", { disabled: !f.alive || f.paused, onclick: () => act("queue/pause", { repo: G.repo, wt }).then(() => toast("Pausing after the current task")), title: "Pause after the current task (p)" }, f.alive && f.paused ? "‖ Pausing…" : "‖ Pause"),
         h("button", { disabled: !f.alive, onclick: () => act("queue/stop", { repo: G.repo, wt }).then(() => toast("Stopped. The task is back in the queue.")), title: "Stop now (x)" }, "■ Stop"),
         h("button", { onclick: () => openAgent(f), title: "Talk to the agent here, continuing the queue's conversation (o)" }, agentOpen ? `● ${f.agent_label}` : `Open ${f.agent_label}`),
         h("button.ghost", { onclick: () => openTerm({ kind: "shell", repo: G.repo, wt }, wt), title: "A shell in the feature's folder (t)" }, "$ Shell"),
         h("button.ghost.icon", { onclick: (e) => featureMenu(e, f), title: "More" }, "⋯")));
+  }
+
+  function modelToggle(f) {
+    const models = agentModels(f);
+    if (!models.length) return null;
+    return h("div.seg.model", { title: `The model ${f.agent_label} uses for this feature's prompts (m cycles). "default" is ${f.agent_label}'s own.` },
+      h("span.lbl", "model"),
+      ["", ...models].map((m) => h("button" + (m === (f.model || "") ? ".on" : ""), { onclick: () => setModel(f, m) }, m || "default")));
   }
 
   function drawQueue(f) {
@@ -1817,13 +1826,28 @@ async function suggestionsDialog() {
   refresh();
 }
 
+function agentModels(f) {
+  return G.st.agents.find((a) => a.key === f.agent)?.models || [];
+}
+
+function setModel(f, m) {
+  if ((f.model || "") === m) return;
+  return act("feature/model", { repo: G.repo, wt: f.key, model: m }).then(() =>
+    toast(`${f.name}: the next prompt runs on ${m || f.agent_label + "'s default model"}.`));
+}
+
+function cycleModel(f) {
+  const all = ["", ...agentModels(f)];
+  if (all.length > 1) setModel(f, all[(all.indexOf(f.model || "") + 1) % all.length]);
+}
+
 function helpDialog() {
   const k = (keys, what) => h("div.li", h("span.grow", what), h("span", keys.map((x) => h("kbd", x))));
   dialog({ title: "How grove works", wide: true, body: [
     h("p", "A feature is a branch with a folder of its own (a git worktree). Each has a queue: prompts for the agent (✦) and shell commands ($), run one after the other. Default tasks go around them: after each prompt (tests, say) and when the queue is done (commit, push, CI)."),
     h("p", "When the agent needs your OK or asks something, it shows up above the queue. Output shows what it says and does; Changes what it changed (per task); Preview your dev server; Files what it showed you. Open the agent or a shell for a real terminal."),
     h("div.list", k(["n"], "New feature"), k(["c"], "New chat"), k(["a"], "Add a task (the box below the queue)"), k(["r"], "Run the queue"), k(["p"], "Pause after the current task"), k(["x"], "Stop now"),
-      k(["o"], "Open the agent here"), k(["t"], "A shell here"), k(["1", "–", "4"], "Output, Changes, Preview, Files"), k(["[", "]"], "Previous / next feature"), k(["v"], "Overview"), k(["s"], "Settings"),
+      k(["o"], "Open the agent here"), k(["m"], "Next model for this feature (default, opus, sonnet…)"), k(["t"], "A shell here"), k(["1", "–", "4"], "Output, Changes, Preview, Files"), k(["[", "]"], "Previous / next feature"), k(["v"], "Overview"), k(["s"], "Settings"),
       k(["f"], "Full screen: only the work (Esc leaves)"), k([MOD, "Shift", "F"], "Full screen, also from a terminal"), k(["b"], "Show or hide the sidebar"),
       k(["Shift", "Enter"], "In a terminal: a new line (Claude Code, Codex)"), k([MOD, "+ / −"], "In a terminal: bigger / smaller text")),
   ], buttons: [{ label: "Got it", cls: "primary" }] });
@@ -2007,7 +2031,7 @@ document.addEventListener("keydown", (e) => {
     n: newFeatureDialog, c: () => chatDialog(), v: () => go({ kind: "overview" }), s: () => go({ kind: "settings" }), "?": helpDialog,
     a: () => current?.focusComposer?.(),
     r: () => body && act("queue/run", body), p: () => body && act("queue/pause", body), x: () => body && act("queue/stop", body),
-    o: () => f && openAgent(f), t: () => body && openTerm({ kind: "shell", ...body }, f.key), P: () => body && act("feature/pin", body),
+    o: () => f && openAgent(f), m: () => f && cycleModel(f), t: () => body && openTerm({ kind: "shell", ...body }, f.key), P: () => body && act("feature/pin", body),
     1: () => current?.showTab?.("output"), 2: () => current?.showTab?.("changes"), 3: () => current?.showTab?.("preview"), 4: () => current?.showTab?.("files"),
     "[": () => step(-1), "]": () => step(1),
   };

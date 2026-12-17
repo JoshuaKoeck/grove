@@ -231,11 +231,13 @@ def execute(
         template = agent.run_continue if st.session else agent.run
         level = access_level(st, settings) if agent.has_access else settings.default_access
         access = shlex.split(agent.access.get(level, ""))
+        extra = agent.model_argv(st.model)
         if agent.grove_prompts:
-            extra = approvals.claude_args(repo.root, wt_path, task.id)
+            extra += approvals.claude_args(repo.root, wt_path, task.id)
         argv = compat.resolve_exe(build_argv(template, task.text, access=access)) + extra
         formatter = make_formatter(agent.output, wt_path)
-        header = f"▶ {agent.label}{' (continuing conversation)' if st.session else ''}\n{task.text}\n"
+        model = f" · {st.model}" if agent.model_argv(st.model) else ""
+        header = f"▶ {agent.label}{model}{' (continuing conversation)' if st.session else ''}\n{task.text}\n"
         if compat.is_batch_file(argv[0]):
             # cmd.exe would interpret & | < > in the prompt: send it on stdin instead
             if agent.stdin_prompt is None:
@@ -252,7 +254,7 @@ def execute(
         argv = compat.shell_argv(task.text)
         header = f"$ {task.text}\n"
     env = _env(repo, wt_path, st, task, agent.key)
-    if extra:
+    if agent.grove_prompts and task.kind == "prompt":
         env["MCP_TOOL_TIMEOUT"] = str(7 * 24 * 3600 * 1000)  # a question waits for you as long as it takes
 
     with open(log_path, "a", buffering=1, encoding="utf-8") as log:
@@ -325,6 +327,11 @@ def execute(
         reader.join(timeout=2 if killed else 10)
         if formatter and getattr(formatter, "is_error", False) and code == 0:
             code = 1
+        if code and not killed and formatter and getattr(formatter, "finished", False):
+            # Claude had finished, and well: something it left running (a server it started in the
+            # background, say) kept it alive and it was ended after. The work is done; don't fail it.
+            log.write(f"\n(exit code {code} after Claude had finished: counted as done)\n")
+            code = 0
         if code < 0:
             log.write(f"\n✗ killed by signal {-code}\n")
         elif code:

@@ -84,6 +84,8 @@ Find the cause and fix it. Do not disable or skip checks to make them pass.
 #   access_ask, access_auto, access_all - what {access} becomes at each access level
 #   access_read  - what {access} becomes when grove asks the agent to look at the repository
 #                  without changing anything (✨ Recommend: it suggests default tasks and settings)
+#   models       - the choices of a feature's Model toggle (empty = no toggle: the agent's default)
+#   model        - how the agent's CLI takes the chosen one; {model} becomes it
 #   grove_prompts - Claude Code only: when it wants to do something its permission mode
 #                  doesn't allow on its own, or asks you a question, grove shows it and
 #                  sends your answer back (through --permission-prompt-tool)
@@ -97,6 +99,8 @@ access_ask = "--permission-mode acceptEdits"
 access_auto = "--permission-mode auto"
 access_all = "--permission-mode bypassPermissions"
 access_read = "--permission-mode default --disallowedTools Bash,Edit,Write,MultiEdit,NotebookEdit"
+models = ["opus", "sonnet", "haiku"]
+model = "--model {model}"
 grove_prompts = true
 output = "claude-stream-json"
 stdin_prompt = ""
@@ -113,6 +117,8 @@ access_ask = "-c sandbox_mode=workspace-write"
 access_auto = "-c sandbox_mode=workspace-write -c approval_policy=on-request -c approvals_reviewer=auto_review"
 access_all = "--dangerously-bypass-approvals-and-sandbox"
 access_read = "-c sandbox_mode=read-only"
+models = []  # e.g. the ones `codex` lists under /model
+model = "--model {model}"
 stdin_prompt = "-"
 
 [agents.opencode]
@@ -125,3 +131,5 @@ access_ask = ""
 access_auto = ""
 access_all = "--auto"
 access_read = "--agent plan"
+models = []  # provider/model ids, as `opencode models` lists them
+model = "--model {model}"

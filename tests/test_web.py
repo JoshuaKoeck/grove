@@ -157,6 +157,31 @@ def test_the_queue_its_output_and_what_it_changed(env, app):
     assert all(t["id"] != task["id"] for t in c.get("state", repo=rid)["repo"]["features"][0]["tasks"])
 
 
+def test_the_model_toggle(env, app):
+    """A feature's model: one its agent offers, or the agent's default; a new agent starts on its own."""
+    c = Client(app)
+    rid = repo_id(c)
+    main = next(f for f in c.get("state", repo=rid)["repo"]["features"] if f["main"])
+    body = {"repo": rid, "wt": main["key"]}
+    claude = next(a for a in c.get("state")["agents"] if a["key"] == "claude")
+    assert claude["models"] == ["opus", "sonnet", "haiku"]
+    assert next(a for a in c.get("state")["agents"] if a["key"] == "fake")["models"] == []
+
+    status, _ = c.post("feature/model", ok=False, model="opus", **body)  # the fake agent offers none
+    assert status == 400
+    c.post("feature/agent", agent="claude", **body)
+    c.post("feature/model", model="opus", **body)
+    here = lambda: next(f for f in c.get("state", repo=rid)["repo"]["features"] if f["key"] == main["key"])
+    assert here()["model"] == "opus"
+    status, _ = c.post("feature/model", ok=False, model="gpt-9", **body)
+    assert status == 400 and here()["model"] == "opus"
+    c.post("feature/model", model="", **body)  # back to Claude Code's default
+    assert here()["model"] == ""
+    c.post("feature/model", model="haiku", **body)
+    c.post("feature/agent", agent="fake", **body)  # another agent: its own default
+    assert here()["model"] == ""
+
+
 def test_the_page_hears_of_changes(app):
     c = Client(app)
     with socket.create_connection(("127.0.0.1", app.port), timeout=10) as s:

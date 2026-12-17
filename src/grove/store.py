@@ -101,6 +101,7 @@ class WtState:
     fixes: dict[str, int] = field(default_factory=dict)
     last_event: str = ""
     access: str = ""  # "" = the default_access setting
+    model: str = ""  # "" = the agent's own default
     hold: bool = False  # end tasks wait for "Done adding"
     asks: list[dict] = field(default_factory=list)  # the agent's open questions and permission prompts
     allow: list[dict] = field(default_factory=list)  # "always allow" answers, for this worktree

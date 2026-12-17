@@ -72,6 +72,7 @@ class ClaudeStream:
 
     def __init__(self, cwd: Path | str | None = None) -> None:
         self.is_error = False
+        self.finished = False  # Claude said it's done, and that it went well
         self.session_id = ""
         self.cwd = str(cwd).rstrip("/\\") if cwd else ""
         self.calls: dict[str, tuple[str, dict]] = {}  # tool_use id → (name, input)
@@ -249,6 +250,7 @@ class ClaudeStream:
             return out
         if t == "result":
             self.is_error = bool(ev.get("is_error")) or ev.get("subtype") not in (None, "success")
+            self.finished = not self.is_error
             secs = (ev.get("duration_ms") or 0) / 1000
             cost = ev.get("total_cost_usd")
             turns = ev.get("num_turns")

@@ -50,6 +50,14 @@ class Agent:
     access: dict[str, str] = field(default_factory=dict)  # level -> what {access} becomes
     grove_prompts: bool = False  # Claude Code: its permission prompts and questions come to grove
     read_only: str = ""  # what {access} becomes to look without changing anything (✨ Recommend)
+    models: list[str] = field(default_factory=list)  # the choices a feature's Model toggle offers
+    model: str = ""  # how the agent's CLI takes one: "--model {model}"
+
+    def model_argv(self, model: str) -> list[str]:
+        """The arguments for this model: none for the agent's own default, or a model it doesn't offer."""
+        if not model or model not in self.models or "{model}" not in self.model:
+            return []
+        return [model if p == "{model}" else p for p in shlex.split(self.model)]
 
     @property
     def has_access(self) -> bool:
@@ -114,6 +122,22 @@ BUILTIN_TASKS = [
         enabled=False,
     ),
     DefaultTask(
+        name="Switch to the branch, up to date",
+        when="on_create",
+        kind="shell",
+        run=(
+            'branch=$(git symbolic-ref -q --short HEAD) || { echo "not on a branch (detached HEAD)"; exit 1; }; '
+            'echo "on $branch"; '
+            'git remote get-url origin >/dev/null 2>&1 || { echo "no origin remote: nothing to update from"; exit 0; }; '
+            "git fetch -q --prune origin || exit 1; "
+            'if git rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null; then '
+            'git branch -q --set-upstream-to "origin/$branch" && git merge --ff-only "origin/$branch"; '
+            'elif [ -n "$GROVE_BASE" ] && git rev-parse -q --verify "refs/remotes/origin/$GROVE_BASE" >/dev/null; then '
+            'git merge --ff-only "origin/$GROVE_BASE" || echo "$branch has commits of its own: left as it is"; '
+            "fi"
+        ),
+    ),
+    DefaultTask(
         name="Commit",
         when="after_each",
         kind="shell",
@@ -122,11 +146,24 @@ BUILTIN_TASKS = [
     ),
     DefaultTask(
         name="Push",
-        when="at_end",
+        when="after_each",
         kind="shell",
         run=(
             'git remote get-url origin >/dev/null 2>&1 || { echo "no origin remote, not pushing"; exit 0; }; '
             "git push -u origin HEAD"
+        ),
+    ),
+    DefaultTask(
+        name="Open pull request",
+        when="at_end",
+        kind="shell",
+        run=(
+            'git remote get-url origin >/dev/null 2>&1 || { echo "no origin remote: no pull request"; exit 0; }; '
+            'if gh pr view --json url -q .url 2>/dev/null; then echo "PR already open"; exit 0; fi; '
+            'base=""; if [ -n "$GROVE_BASE" ] && git rev-parse -q --verify "refs/remotes/origin/$GROVE_BASE" >/dev/null; then base="$GROVE_BASE"; fi; '
+            'if [ -n "$base" ] && [ "$(git branch --show-current)" = "$base" ]; then echo "on $base itself: no pull request"; exit 0; fi; '
+            'if [ -n "$base" ] && [ "$(git rev-list --count "origin/$base..HEAD")" = 0 ]; then echo "no commits that $base lacks: no pull request"; exit 0; fi; '
+            'git push -q -u origin HEAD && gh pr create --fill ${base:+--base "$base"}'
         ),
     ),
     DefaultTask(
@@ -135,14 +172,7 @@ BUILTIN_TASKS = [
         kind="shell",
         run="grove ci-wait",
         on_fail="fix",
-        max_fixes=3,
-    ),
-    DefaultTask(
-        name="Open pull request",
-        when="at_end",
-        kind="shell",
-        run="gh pr view >/dev/null 2>&1 && echo 'PR already open' || gh pr create --fill",
-        enabled=False,
+        max_fixes=10,
     ),
 ]
 
@@ -281,6 +311,8 @@ def load_settings(user_config: bool = True) -> Settings:
             access={level: str(a.get(f"access_{level}", "")) for level in ACCESS},
             grove_prompts=bool(a.get("grove_prompts", False)),
             read_only=str(a.get("access_read", "")),
+            models=[str(m) for m in a.get("models", []) if str(m).strip()],
+            model=str(a.get("model", "")),
         )
     if not agents:
         raise ConfigError("no agents configured")

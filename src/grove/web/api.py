@@ -254,7 +254,7 @@ class Grove:
         settings = self.settings()
         agents = [
             {"key": a.key, "label": a.label, "installed": config.agent_installed(a), "grove_prompts": a.grove_prompts,
-             "has_access": a.has_access}
+             "has_access": a.has_access, "models": a.models if "{model}" in a.model else []}
             for a in settings.agents.values()
         ]
         repos = []
@@ -362,6 +362,7 @@ class Grove:
             "has_access": agent.has_access,
             "grove_prompts": agent.grove_prompts,
             "access": runner.access_level(st, settings),
+            "model": st.model if agent.model_argv(st.model) else "",
             "session": st.session,
             "alive": alive,
             "running": alive and running is not None,
@@ -872,6 +873,17 @@ class Grove:
             st.access = level
         return {}
 
+    def do_feature_model(self, body: dict) -> dict:
+        c, w = self._c_w(body)
+        model = str(body.get("model", ""))
+        st = c.store.load(w.path)
+        agent = self.settings().agents.get(st.agent) or self.settings().agent(None)
+        if model and not agent.model_argv(model):
+            raise Problem(f"{agent.label} doesn't offer that model here (its models are in config.toml).")
+        with c.store.edit(w.path) as st:
+            st.model = model
+        return {}
+
     def do_feature_fresh(self, body: dict) -> dict:
         c, w = self._c_w(body)
         actions.new_conversation(c.store, w.path)
@@ -1052,7 +1064,8 @@ class Grove:
                 elif body.get("queue") != "anyway":
                     return {"confirm_queue": True, "agent": agent.label}
             cmd = agent.resume if st.session else agent.interactive
-            argv = shlex.split(cmd) + (approvals.chat_args(c.repo.root, w.path) if agent.grove_prompts else [])
+            argv = shlex.split(cmd) + agent.model_argv(st.model)
+            argv += approvals.chat_args(c.repo.root, w.path) if agent.grove_prompts else []
             t = self.terms.open(key, argv, w.path, f"{agent.label} · {name}", "agent", c.id, key_for(w.path))
             return {"term": t.id}
         if kind == "tool":

@@ -200,6 +200,7 @@ def set_agent(store: Store, wt_path: Path, key: str) -> None:
         if st.agent != key:
             st.agent = key
             st.session = False  # a different agent can't continue the old conversation
+            st.model = ""  # nor take the old one's model
 
 
 def new_conversation(store: Store, wt_path: Path) -> None:
