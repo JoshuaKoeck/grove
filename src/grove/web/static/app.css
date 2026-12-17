@@ -195,9 +195,9 @@ body.noside #side { display: none; }
 .ad p { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
 .side-foot { border-top: 1px solid var(--border); padding: 6px 8px; display: flex; gap: 4px; }
 
-/* ------------------------------------------------ full screen: only the work */
+/* ------------------------------------------------ full screen: no top bar; the sidebar stays */
 body.zen #top { display: none; }
-body.zen #side { display: none; }
+body.zen #side .ad, body.zen #side .side-foot { display: none; }  /* full screen keeps the features (b hides them), not the extras */
 #zen-exit { position: fixed; top: 8px; left: 50%; z-index: 40; transform: translateX(-50%); display: none; background: var(--bg); border-color: var(--fg); }
 body.zen #zen-exit.show { display: inline-flex; }
 

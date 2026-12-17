@@ -1929,7 +1929,7 @@ function helpDialog() {
     h("p", "When an agent needs your OK or asks something, it lands in the inbox in the bottom right corner: every feature's, one after the other. Output shows what it says and does; Changes what it changed (per task); Preview your dev server; Files what it showed you. Open the agent or a shell for a real terminal."),
     h("div.list", k(["n"], "New feature"), k(["c"], "New chat"), k(["a"], "Add a task (the box below the queue)"), k(["i"], "Show or tuck away the inbox (what's waiting for you)"), k(["r"], "Run the queue"), k(["p"], "Pause after the current task"), k(["x"], "Stop now"),
       k(["o"], "Open the agent here"), k(["m"], "Next model for this feature (default, opus, sonnet…)"), k(["t"], "A shell here"), k(["1", "–", "4"], "Output, Changes, Preview, Files"), k(["[", "]"], "Previous / next feature"), k(["Delete"], "Remove this feature…"), k(["v"], "Overview"), k(["s"], "Settings"),
-      k(["f"], "Full screen: only the work (Esc leaves)"), k([MOD, "Shift", "F"], "Full screen, also from a terminal"), k(["b"], "Show or hide the sidebar"),
+      k(["f"], "Full screen: no top bar, the sidebar stays (b hides it; Esc leaves)"), k([MOD, "Shift", "F"], "Full screen, also from a terminal"), k(["b"], "Show or hide the sidebar"),
       k(["Shift", "Enter"], "In a terminal: a new line (Claude Code, Codex)"), k([MOD, "+ / −"], "In a terminal: bigger / smaller text")),
   ], buttons: [{ label: "Got it", cls: "primary" }] });
 }
@@ -2074,7 +2074,7 @@ function renderStatus() {
   if (terms) bar.append(seg("", { title: "Terminals running" }, h("span.faint", "$"), plural(terms, "terminal")));
   bar.append(h("div.fill"));
   bar.append(seg(".keys", {}, ...[["n", "new"], ["c", "chat"], ["b", "sidebar"], ["f", "full screen"], ["?", "help"]].flatMap(([k, w]) => [h("b", k), ` ${w}   `])));
-  bar.append(seg(".click", { onclick: () => setZen(), title: isZen() ? "Leave full screen (f, Esc)" : `Full screen: only the work (f, or ${MOD}+Shift+F)` }, isZen() ? "⤡ exit full screen" : "⤢ full screen"));
+  bar.append(seg(".click", { onclick: () => setZen(), title: isZen() ? "Leave full screen (f, Esc)" : `Full screen: no top bar, the sidebar stays (f, or ${MOD}+Shift+F)` }, isZen() ? "⤡ exit full screen" : "⤢ full screen"));
   bar.append(seg("", { title: "grove's time" }, h("span.clock.faint", clock())));
 }
 const clock = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -2082,7 +2082,7 @@ setInterval(() => { const c = $("#status .clock"); if (c) c.textContent = clock(
 
 // ================================================================ full screen, the sidebar
 
-/** Full screen: the page fills the screen, and only the work is on it (no top bar, no sidebar). */
+/** Full screen: the page fills the screen without the top bar. The sidebar stays, with the features (b hides it). */
 function setZen(on = !isZen()) {
   document.body.classList.toggle("zen", on);
   try {
