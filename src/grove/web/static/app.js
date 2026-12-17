@@ -136,6 +136,38 @@ function logoMark(cls = "mark", ms = 900) {
   return svg;
 }
 
+// Alf's logo, as pixels: A its arch (pink → violet → indigo, top to bottom), F the floor, W the letters a, l, f
+const ALF_PIXELS = [
+  "..AAA............WW...WWWW",
+  ".AAAAA...........WW..WWWWW",
+  ".AAAAA...........WW..WW...",
+  ".AAAAA....WWWWW..WW.WWWWW.",
+  ".AAAAA...WW..WW..WW.WWWWW.",
+  ".AAAAA..WW...WW..WW..WW...",
+  ".AAAAA..WW...WW..WW..WW...",
+  ".AAAAA..WW...WW..WW..WW...",
+  ".AAAAA...WW..WW..WW..WW...",
+  ".AAAAA....WWWWW..WW..WW...",
+  "FFFFFFF...................",
+];
+let alfLogos = 0;
+/** Alf's logo, large: crisp pixels in an SVG; the letters in the text colour, so it suits light and dark. */
+function alfLogo() {
+  const id = `alf-arch-${++alfLogos}`;
+  const fill = { A: `url(#${id})`, F: "#C4B5FD", W: "currentColor" };
+  let rects = "";
+  ALF_PIXELS.forEach((row, y) => {
+    for (let x = 0; x < row.length;) {
+      const c = row[x];
+      let n = 1;
+      while (row[x + n] === c) n++;
+      if (fill[c]) rects += `<rect x="${x}" y="${y}" width="${n}" height="1" fill="${fill[c]}"/>`;
+      x += n;
+    }
+  });
+  return h("span.alf-logo", { title: "Alf", html: `<svg viewBox="0 0 ${ALF_PIXELS[0].length} ${ALF_PIXELS.length}" shape-rendering="crispEdges" aria-label="Alf">`
+    + `<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="10"><stop offset="0" stop-color="#F0ABFC"/><stop offset=".45" stop-color="#A78BFA"/><stop offset="1" stop-color="#6366F1"/></linearGradient></defs>${rects}</svg>` });
+}
 const ALF = `<svg class="alf-glyph" viewBox="0 0 12 14"><path d="M1 13.5V5.5A5 5 0 0 1 11 5.5V13.5Z" fill="#A78BFA"/></svg>`;
 
 // ================================================================ talking to grove
@@ -1421,11 +1453,11 @@ function settingsView() {
 
 // ================================================================ dialogs
 
-function dialog({ title, sub, body, buttons = [], wide = false, onclose }) {
+function dialog({ title, sub, body, buttons = [], wide = false, onclose, mark }) {
   const root = $("#modal-root");
   const footer = h("footer");
   const content = h("div.content", body);
-  const dlg = h("div.dlg" + (wide ? ".wide" : ""), h("header", h("div.grow", h("h3", title), sub ? h("div.sub", sub) : null), h("button.ghost.icon", { onclick: () => close(), title: "Close (Esc)" }, "✕")), content, footer);
+  const dlg = h("div.dlg" + (wide ? ".wide" : ""), h("header", mark || null, h("div.grow", h("h3", title), sub ? h("div.sub", sub) : null), h("button.ghost.icon", { onclick: () => close(), title: "Close (Esc)" }, "✕")), content, footer);
   const back = h("div.back", { onmousedown: (e) => { if (e.target === back) close(); } }, dlg);
   let closed = false;
   function close() {
@@ -1635,7 +1667,7 @@ function removeRepoDialog() {
 async function deployDialog(wt) {
   const r = R();
   if (!r) return;
-  const d = dialog({ title: "Deploy to Alf", sub: "Loading…", body: h("p", "Looking at alf.toml and whether alf is signed in…"), buttons: [] });
+  const d = dialog({ title: "Deploy to Alf", mark: alfLogo(), sub: "Loading…", body: h("p", "Looking at alf.toml and whether alf is signed in…"), buttons: [] });
   let info;
   try { info = await get("deploy", { repo: G.repo, wt: wt || "" }); } catch (e) { d.err(e.message); return; }
   const from = wt && feature(wt) && !feature(wt).main ? `the feature ${feature(wt).name}` : `${r.name} (main checkout)`;
@@ -1653,7 +1685,7 @@ async function deployDialog(wt) {
   }
   if (info.state === "launch") {
     d.setBody([h("p", `There's no alf.toml in ${from} yet. Launching puts it on Alf: a project, its databases, an alf.toml beside the code, and its first deploy. alf asks what it needs.`),
-      alfTarget([["Organization", info.account.org || "the one alf uses", "the new project goes here (alf use <org> picks another)"], ["Signed in as", info.account.email]])]);
+      alfTarget([["Organization", info.account?.org || "the one alf uses", "the new project goes here (alf use <org> picks another)"], ["Signed in as", info.account?.email]])]);
     d.setButtons([{ label: "Cancel" }, { label: "Launch on Alf", cls: "primary", fn: () => term({ kind: "launch" }) }]);
     return;
   }
@@ -1666,7 +1698,7 @@ async function deployDialog(wt) {
     const c = info.configs[cfg];
     if (info.configs.length > 1) body.append(h("label.field", h("span", "Which app"), h("select", { onchange: (e) => { cfg = +e.target.value; draw(); } }, info.configs.map((x, i) => h("option", { value: i, selected: i === cfg }, `${x.org ? x.org + " / " : ""}${x.project} · ${x.where}`)))));
     body.append(alfTarget([["Project", c.project], ["Organization", c.org || "the one alf uses", c.org_from_toml ? "from alf.toml" : "the one alf uses: alf.toml names none"],
-      ["alf.toml", c.where], ["Signed in as", info.account.email]]));
+      ["alf.toml", c.where], ["Signed in as", info.account?.email]]));
     if (c.missing) {
       body.append(h("div.warn", `${c.org || "Your organization"} has no project ${c.project}: it was deleted, or alf.toml names another organization. Create it again sets it up from what alf.toml describes (alf launch), and deploys it.`));
       d.setButtons([{ left: h("a", { href: c.dashboard, target: "_blank" }, "Dashboard ↗") }, { label: "Cancel" }, { label: "Create it again", cls: "primary", fn: () => term({ kind: "launch", config_folder: "" }) }]);
@@ -1718,7 +1750,7 @@ async function updateDialog() {
 }
 
 async function computerDialog() {
-  const d = dialog({ title: "grove, always on", sub: "On an Alf computer: a Linux machine of your own, kept until you delete it.", body: h("p", "Looking…"), buttons: [{ label: "Close" }], wide: true });
+  const d = dialog({ title: "grove, always on", mark: alfLogo(), sub: "On an Alf computer: a Linux machine of your own, kept until you delete it.", body: h("p", "Looking…"), buttons: [{ label: "Close" }], wide: true });
   try {
     const r = await get("computer", { repo: G.repo });
     if (r.state === "install") { d.setBody(h("p", "Alf's command-line tool isn't on this computer yet. Installing it signs you in too.")); d.setButtons([{ label: "Cancel" }, { label: "Install alf", cls: "primary", fn: () => openTerm({ kind: "alf-install" }) }]); return; }
