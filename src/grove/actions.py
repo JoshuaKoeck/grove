@@ -9,6 +9,11 @@ from . import git, runner
 from .config import DefaultTask, Settings, load_default_tasks
 from .store import DONE, FAILED, FINISHED, PENDING, RUNNING, SKIPPED, Store, Task, new_task
 
+# What a prompt can have attached: the pictures agents can look at (and SVG, which they read as text).
+IMAGE_TYPES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}
+MAX_IMAGE = 15 * 1024 * 1024
+MAX_IMAGES = 10
+
 
 class ActionError(Exception):
     pass
@@ -99,11 +104,20 @@ def done_adding(repo: git.Repo, wt_path: Path) -> None:
 
 
 def add_task(
-    repo: git.Repo, settings: Settings, wt_path: Path, kind: str, text: str, start: bool | None = None
+    repo: git.Repo,
+    settings: Settings,
+    wt_path: Path,
+    kind: str,
+    text: str,
+    start: bool | None = None,
+    images: list[tuple[str, bytes]] | None = None,
 ) -> Task:
+    """A task at the end of the queue. A prompt can have images along (name, bytes): a diagram, a screenshot."""
     store = Store(repo.state_root)
     ensure_agent(store, wt_path, settings)
     task = new_task(kind, text.strip())
+    if kind == "prompt" and images:
+        task.images = save_images(store, wt_path, task.id, images)
     hold = holds_end_tasks(repo, settings)
     with store.edit(wt_path) as st:
         st.tasks.append(task)
@@ -148,13 +162,39 @@ def skip(store: Store, wt_path: Path, task_id: str) -> None:
             t.note = "skipped"
 
 
+def save_images(store: Store, wt_path: Path, task_id: str, images: list[tuple[str, bytes]]) -> list[str]:
+    """Keep a prompt's images in the feature's state folder, named after the task (and what they were called)."""
+    if len(images) > MAX_IMAGES:
+        raise ValueError(f"at most {MAX_IMAGES} images for one prompt")
+    folder = store.attachments(wt_path)
+    paths = []
+    for i, (name, data) in enumerate(images, 1):
+        ext = Path(name).suffix.lower()
+        if ext not in IMAGE_TYPES:
+            raise ValueError(f"{name}: only images can be attached ({', '.join(sorted(IMAGE_TYPES))})")
+        if len(data) > MAX_IMAGE:
+            raise ValueError(f"{name} is bigger than {MAX_IMAGE // (1024 * 1024)} MB")
+        stem = git.slugify(Path(name).stem)[:40] or "image"
+        path = folder / f"{task_id}-{i}-{stem}{ext}"
+        path.write_bytes(data)
+        paths.append(str(path))
+    return paths
+
+
+def drop_images(tasks: list[Task]) -> None:
+    for t in tasks:
+        for p in t.images:
+            Path(p).unlink(missing_ok=True)
+
+
 def remove_task(store: Store, wt_path: Path, task_id: str) -> bool:
     with store.edit(wt_path) as st:
         t = st.task(task_id)
         if not t or t.status == RUNNING:
             return False
         st.tasks.remove(t)
-        return True
+    drop_images([t])
+    return True
 
 
 def move_task(store: Store, wt_path: Path, task_id: str, delta: int) -> None:
@@ -184,9 +224,10 @@ def edit_task(store: Store, wt_path: Path, task_id: str, kind: str, text: str) -
 
 def clear_finished(store: Store, wt_path: Path) -> int:
     with store.edit(wt_path) as st:
-        before = len(st.tasks)
+        gone = [t for t in st.tasks if t.status in (DONE, SKIPPED)]
         st.tasks = [t for t in st.tasks if t.status not in (DONE, SKIPPED)]
-        return before - len(st.tasks)
+    drop_images(gone)
+    return len(gone)
 
 
 def toggle_pin(store: Store, wt_path: Path) -> bool:

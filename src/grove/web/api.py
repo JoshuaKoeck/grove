@@ -8,6 +8,8 @@ chats.py and the rest, as it was for the TUI.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import os
 import re
@@ -25,7 +27,7 @@ from urllib.parse import quote
 
 from .. import actions, alf, approvals, chats, compat, computer, config, git, recommend, runner, tools, update
 from ..config import ACCESS, DefaultTask, load_default_tasks, load_settings
-from ..store import FAILED, PENDING, RUNNING, Store, key_for
+from ..store import FAILED, PENDING, RUNNING, Store, image_name, key_for
 from . import preview
 from .render import last_line, log_chunk
 from .terms import Terms
@@ -391,6 +393,7 @@ class Grove:
             "id": t.id, "kind": t.kind, "text": t.text, "title": t.title, "group": t.group, "status": t.status,
             "on_fail": t.on_fail, "created": t.created, "started": t.started, "finished": t.finished,
             "exit_code": t.exit_code, "note": t.note, "parent": t.parent, "auto": t.is_auto,
+            "images": [image_name(p) for p in t.images],
         }
 
     @staticmethod
@@ -938,10 +941,28 @@ class Grove:
         c, w = self._c_w(body)
         kind = "shell" if body.get("kind") == "shell" else "prompt"
         text = str(body.get("text", "")).strip()
+        images = _images(body.get("images")) if kind == "prompt" else []
+        if not text and images:
+            text = "Look at the attached image" + ("s." if len(images) > 1 else ".")
         if not text:
             raise Problem("Nothing to add.")
-        t = actions.add_task(c.repo, self.settings(), w.path, kind, text)
+        try:
+            t = actions.add_task(c.repo, self.settings(), w.path, kind, text, images=images)
+        except ValueError as e:
+            raise Problem(f"That image can't go along: {e}.") from e
         return {"id": t.id}
+
+    def attachment(self, rid: str, wkey: str, task_id: str, n: int) -> tuple[str, bytes]:
+        """One of a prompt's attached images, for the page to show."""
+        c = self.ctx(rid)
+        w = c.wt(wkey)
+        t = c.store.load(w.path).task(task_id)
+        if t is None or not 0 <= n < len(t.images):
+            raise Problem("That image isn't here any more.")
+        path = Path(t.images[n])
+        if path.parent != c.store.attachments(w.path) or not path.is_file():
+            raise Problem("That image isn't here any more.")
+        return path.name, path.read_bytes()
 
     def do_task_op(self, body: dict) -> dict:
         c, w = self._c_w(body)
@@ -1306,3 +1327,27 @@ def _mtime(p: Path) -> int:
 
 
 __all__ = ["Grove", "Problem", "register", "read_registry"]
+
+
+def _images(raw: object) -> list[tuple[str, bytes]]:
+    """The page's images ({name, data: a data: URL}) as (name, bytes)."""
+    if not raw:
+        return []
+    if not isinstance(raw, list):
+        raise Problem("Images come as a list.")
+    out = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise Problem("An image without its data.")
+        name = Path(str(item.get("name") or "image.png")).name
+        data = str(item.get("data") or "")
+        head, _, b64 = data.partition(",")
+        if not head.startswith("data:image/") or ";base64" not in head:
+            raise Problem(f"{name} isn't an image.")
+        if not Path(name).suffix:  # a pasted screenshot: named after its type
+            name += "." + head[11:].split(";")[0].replace("jpeg", "jpg").replace("svg+xml", "svg")
+        try:
+            out.append((name, base64.b64decode(b64, validate=True)))
+        except (binascii.Error, ValueError) as e:
+            raise Problem(f"{name} didn't arrive whole.") from e
+    return out

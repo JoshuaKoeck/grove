@@ -107,7 +107,7 @@ class Client:
 
     def __init__(self, s, cookie: bool = True) -> None:
         self.port = s.port
-        self.cookie = f"grove_key={s.key}" if cookie else ""
+        self.cookie = f"grove_key_{s.port}={s.key}" if cookie else ""
 
     def request(self, method: str, path: str, body: dict | None = None, headers: dict | None = None):
         data = json.dumps(body).encode() if body is not None else b""

@@ -17,7 +17,7 @@ from pathlib import Path
 from . import approvals, compat, git
 from .config import DefaultTask, Settings, load_default_tasks, load_settings
 from .formatters import make_formatter, plain
-from .store import DONE, FAILED, PENDING, RUNNING, SKIPPED, Store, Task, WtState, new_task
+from .store import DONE, FAILED, PENDING, RUNNING, SKIPPED, Store, Task, WtState, image_name, new_task
 
 DEFAULT_FIX_PROMPT = (
     "The command `{command}` failed with exit code {code}. This is the end of its output:\n\n"
@@ -206,6 +206,15 @@ def build_argv(template: str, prompt: str, stdin_token: str | None = None, acces
     return [value if p == "{prompt}" else p for p in parts if not (p == "{prompt}" and value == "")]
 
 
+def prompt_of(task: Task) -> str:
+    """What the agent is sent: the prompt, and where its attached images are (agents open them themselves)."""
+    if not task.images:
+        return task.text
+    lines = "\n".join(f"- {p}" for p in task.images)
+    return (f"{task.text}\n\nAttached image{'s' if len(task.images) > 1 else ''} "
+            f"(part of the request: open and look at each before you start):\n{lines}")
+
+
 def access_level(st: WtState, settings: Settings) -> str:
     return st.access if st.access in ("ask", "auto", "all") else settings.default_access
 
@@ -232,12 +241,17 @@ def execute(
         level = access_level(st, settings) if agent.has_access else settings.default_access
         access = shlex.split(agent.access.get(level, ""))
         extra = agent.model_argv(st.model)
+        prompt = prompt_of(task)
+        if task.images:
+            extra += agent.attach_argv(str(Path(task.images[0]).parent))
         if agent.grove_prompts:
             extra += approvals.claude_args(repo.root, wt_path, task.id)
-        argv = compat.resolve_exe(build_argv(template, task.text, access=access)) + extra
+        argv = compat.resolve_exe(build_argv(template, prompt, access=access)) + extra
         formatter = make_formatter(agent.output, wt_path)
         model = f" · {st.model}" if agent.model_argv(st.model) else ""
         header = f"▶ {agent.label}{model}{' (continuing conversation)' if st.session else ''}\n{task.text}\n"
+        if task.images:
+            header += "📎 " + ", ".join(image_name(p) for p in task.images) + "\n"
         if compat.is_batch_file(argv[0]):
             # cmd.exe would interpret & | < > in the prompt: send it on stdin instead
             if agent.stdin_prompt is None:
@@ -248,8 +262,8 @@ def execute(
                         "agent in config.toml, or install its .exe version.\n"
                     )
                 return 126
-            argv = compat.resolve_exe(build_argv(template, task.text, agent.stdin_prompt, access)) + extra
-            stdin_text = task.text
+            argv = compat.resolve_exe(build_argv(template, prompt, agent.stdin_prompt, access)) + extra
+            stdin_text = prompt
     else:
         argv = compat.shell_argv(task.text)
         header = f"$ {task.text}\n"

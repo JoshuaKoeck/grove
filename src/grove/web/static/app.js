@@ -289,6 +289,7 @@ function render() {
   for (const [id, tv] of TERMS) if (!G.st.terms.find((t) => t.id === id)) tv.dispose();
   notices();
   watchTransitions();
+  renderInbox();
   if (G.dialogUpdate) G.dialogUpdate();
 }
 
@@ -486,7 +487,6 @@ function overviewView() {
 const TAB_NAMES = { output: "Output", changes: "Changes", preview: "Preview", files: "Files" };
 
 function featureView(wt) {
-  const asks = h("div");
   const list = h("div");
   const qtitle = h("span.n");
   const qempty = h("div.qempty", "Nothing queued. Tell the agent what to do, below.");
@@ -495,7 +495,7 @@ function featureView(wt) {
   const defaults = h("div.defaults", { onclick: () => go({ kind: "settings" }), title: "Default tasks: click to edit" });
   const composer = makeComposer(wt);
   const queueCol = h("div.queue-col",
-    h("div.scroll", asks, h("div.qhead", "Queue ", qtitle, clearBtn), list, qempty),
+    h("div.scroll", h("div.qhead", "Queue ", qtitle, clearBtn), list, qempty),
     hold,
     h("div.composer", composer.el, defaults));
   const tabsBar = h("div.tabs");
@@ -603,7 +603,6 @@ function featureView(wt) {
     qempty.hidden = f.tasks.length > 0;
     const shown = outputTarget(f, state);
     keyed(list, f.tasks, (t) => t.id, (t) => JSON.stringify([t, shown === t.id, f.alive, t.status === "running" ? Math.floor(Date.now() / 1000) : 0]), (t) => taskRow(f, t, shown === t.id, () => { state.pick = t.id; showTab("output"); tabObj.update?.(feature(wt)); drawQueue(feature(wt)); }));
-    keyed(asks, f.asks, (a) => a.id, (a) => a.id, (a) => askCard(f, a));
     const at = R().at_end;
     hold.hidden = !f.hold;
     if (f.hold) {
@@ -674,6 +673,7 @@ function taskRow(f, t, on, pick) {
   else if (t.started && t.finished) info.push(dur(t.started, t.finished));
   if (t.status === "failed" && t.exit_code !== null) info.push(`exit ${t.exit_code}`);
   if (t.note) info.push(t.note);
+  if (t.images?.length) info.push(`📎 ${plural(t.images.length, "image")}`);
   const op = (name, extra = {}) => (e) => { e.stopPropagation(); act("task/op", { repo: G.repo, wt: f.key, id: t.id, op: name, ...extra }); };
   const ops = h("div.ops");
   if (t.status === "pending") ops.append(h("button.ghost", { onclick: op("up"), title: "Earlier" }, "↑"), h("button.ghost", { onclick: op("down"), title: "Later" }, "↓"));
@@ -687,15 +687,43 @@ function taskRow(f, t, on, pick) {
     ops);
 }
 
+const IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml";
+const attachmentUrl = (wt, t, n) => "/api/attachment?" + new URLSearchParams({ repo: G.repo, wt, task: t.id, n });
+
 function makeComposer(wt) {
   let kind = localStorage.getItem("grove.kind") === "shell" ? "shell" : "prompt";
   const ta = h("textarea", { rows: 2, spellcheck: true });
   const seg = h("div.seg");
   const hint = h("span.hint");
   const addBtn = h("button.small.primary", { onclick: () => submit() }, "Add");
+  // images going along with the prompt: 📎, pasted, or dropped on the box
+  let pics = [];
+  const picker = h("input", { type: "file", accept: IMAGE_ACCEPT, multiple: true, hidden: true, onchange: () => { addPics(picker.files); picker.value = ""; } });
+  const clip = h("button.ghost.small.icon.clip", { onclick: () => picker.click(), title: "Attach images: a diagram, a screenshot (or paste or drop them here)" }, "📎");
+  const thumbs = h("div.thumbs");
+  function drawPics() {
+    thumbs.textContent = "";
+    thumbs.hidden = !pics.length;
+    pics.forEach((p, i) => thumbs.append(h("div.thumb", { title: p.name }, h("img", { src: p.data, alt: p.name }),
+      h("button.x", { onclick: () => { pics.splice(i, 1); drawPics(); }, title: "Leave it out" }, "✕"))));
+  }
+  function addPics(files) {
+    for (const file of files || []) {
+      if (!file.type.startsWith("image/")) { toast(`${file.name || "That"} isn't an image: only images can go along with a prompt.`, "warn"); continue; }
+      if (file.size > 15 * 1024 * 1024) { toast(`${file.name} is bigger than 15 MB.`, "warn"); continue; }
+      if (pics.length >= 10) { toast("At most 10 images for one prompt.", "warn"); break; }
+      if (kind !== "prompt") { kind = "prompt"; localStorage.setItem("grove.kind", kind); draw(); }
+      const name = file.name || `pasted-${pics.length + 1}.${(file.type.split("/")[1] || "png").replace("jpeg", "jpg").replace("svg+xml", "svg")}`;
+      const r = new FileReader();
+      r.onload = () => { pics.push({ name, data: r.result }); drawPics(); };
+      r.readAsDataURL(file);
+    }
+  }
   function draw() {
     ta.className = kind === "shell" ? "shell" : "";
-    ta.placeholder = kind === "prompt" ? "Tell the agent what to do next…" : "A command to run in the feature's folder, e.g. npm test";
+    ta.placeholder = kind === "prompt" ? "Tell the agent what to do next… (paste or drop images to attach them)" : "A command to run in the feature's folder, e.g. npm test";
+    clip.hidden = kind !== "prompt";
+    thumbs.classList.toggle("off", kind !== "prompt");
     seg.textContent = "";
     seg.append(h("button" + (kind === "prompt" ? ".on" : ""), { onclick: () => { kind = "prompt"; localStorage.setItem("grove.kind", kind); draw(); ta.focus(); }, title: "Sent to the agent" }, "✦ Prompt"),
       h("button" + (kind === "shell" ? ".on" : ""), { onclick: () => { kind = "shell"; localStorage.setItem("grove.kind", kind); draw(); ta.focus(); }, title: "Run in a shell" }, "$ Shell"));
@@ -704,80 +732,108 @@ function makeComposer(wt) {
   function grow() { ta.style.height = "auto"; ta.style.height = Math.min(260, ta.scrollHeight + 2) + "px"; }
   async function submit() {
     const text = ta.value.trim();
-    if (!text) return;
+    const images = kind === "prompt" ? pics : [];
+    if (!text && !images.length) return;
     addBtn.disabled = true;
     try {
-      await act("task/add", { repo: G.repo, wt, kind, text });
+      await act("task/add", { repo: G.repo, wt, kind, text, images });
       ta.value = "";
+      pics = []; drawPics();
       localStorage.removeItem("grove.draft." + wt);
       grow();
     } finally { addBtn.disabled = false; ta.focus(); }
   }
   ta.value = localStorage.getItem("grove.draft." + wt) || "";
   ta.addEventListener("input", () => { grow(); localStorage.setItem("grove.draft." + wt, ta.value); });
+  ta.addEventListener("paste", (e) => {
+    const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
+    if (files.length) { e.preventDefault(); addPics(files); }
+  });
   ta.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !e.altKey) { e.preventDefault(); submit(); }
     if (e.key === "Escape") ta.blur();
   });
   draw();
+  drawPics();
   setTimeout(grow);
-  return { el: h("div.box", ta, h("div.bar", seg, hint, addBtn)), focus: () => ta.focus(), destroy() {} };
+  const box = h("div.box", ta, thumbs, h("div.bar", seg, clip, picker, hint, addBtn));
+  box.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); box.classList.add("drop"); } });
+  box.addEventListener("dragleave", (e) => { if (!box.contains(e.relatedTarget)) box.classList.remove("drop"); });
+  box.addEventListener("drop", (e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); box.classList.remove("drop"); addPics(e.dataTransfer.files); });
+  return { el: box, focus: () => ta.focus(), destroy() {} };
 }
 
+/** One ask, a little at a time: a question's options are one click each, and several questions come one after the other. */
 function askCard(f, a) {
   const send = (reply) => act("ask/answer", { repo: G.repo, wt: f.key, id: a.id, reply });
+  const card = h("div.ask");
+  const more = (label, fill) => { // what you rarely need waits behind a link
+    const link = h("button.link", { onclick: () => { link.replaceWith(fill()); } }, label);
+    return link;
+  };
   if (a.kind !== "question") {
-    const instead = h("input", { placeholder: "…or tell it what to do instead (Enter)", onkeydown: (e) => { if (e.key === "Enter" && instead.value.trim()) send({ allow: false, message: instead.value.trim() }); } });
-    return h("div.ask",
-      h("div.h", h("span.q", "?"), h("span", `${f.agent_label} wants to ${a.what}`)),
+    const instead = () => {
+      const inp = h("input", { placeholder: "Tell it what to do instead, then Enter", onkeydown: (e) => { if (e.key === "Enter" && inp.value.trim()) send({ allow: false, message: inp.value.trim() }); } });
+      setTimeout(() => inp.focus());
+      return inp;
+    };
+    card.append(h("div.ask-q", `${f.agent_label} wants to ${a.what}`),
       a.detail ? h("pre", a.detail) : null,
       h("div.btns",
         h("button.small.success", { onclick: () => send({ allow: true }) }, "Allow"),
-        h("button.small", { onclick: () => send({ allow: true, always: true }), title: "Allow this now, and the same kind of thing in this feature from now on" }, `Always allow ${a.rule} here`),
-        h("button.small.danger", { onclick: () => send({ allow: false, message: instead.value.trim() }) }, "Don't allow"),
-        instead));
+        h("button.small.danger", { onclick: () => send({ allow: false }) }, "Don't allow"),
+        h("span.grow"),
+        more("More…", () => h("div.btns.wide",
+          h("button.small", { onclick: () => send({ allow: true, always: true }), title: "Allow this now, and the same kind of thing in this feature from now on" }, `Always allow ${a.rule} here`),
+          instead()))));
+    return card;
   }
   const qs = a.questions || [];
-  const single = qs.length === 1 && !qs[0].multiSelect;
-  const picked = qs.map(() => []);
-  const others = qs.map((q, i) => h("input", { placeholder: single ? "Or your own answer, then Enter" : "Or your own answer" + (q.multiSelect ? " (several choices allowed above)" : ""),
-    oninput: () => { if (others[i].value.trim() && !q.multiSelect) { picked[i] = []; card.querySelectorAll(`[data-q="${i}"]`).forEach((b) => b.classList.remove("on")); } },
-    onkeydown: (e) => { if (e.key === "Enter" && single && others[i].value.trim()) submit(); } }));
-  function submit() {
+  const d = INBOX.drafts.get(a.id) || { step: 0, picked: qs.map(() => []) };
+  INBOX.drafts.set(a.id, d);
+  function finish() {
     const answers = {};
-    for (let i = 0; i < qs.length; i++) {
-      let chosen = [...picked[i]];
-      const other = others[i].value.trim();
-      if (other) chosen = qs[i].multiSelect ? [...chosen, other] : [other];
-      if (!chosen.length) { toast("Pick an answer for each question, or Skip", "warn"); return; }
-      answers[String(qs[i].question || "")] = chosen.join(", ");
-    }
+    qs.forEach((q, i) => { answers[String(q.question || "")] = d.picked[i].join(", "); });
     send({ answers });
   }
-  const card = h("div.ask");
-  qs.forEach((q, i) => {
-    card.append(h("div.h", h("span.q", "?"), h("span", `${f.agent_label} asks`), q.header ? h("span.hd", "· " + q.header) : null), h("div.question", String(q.question || "")));
+  function next() { if (d.step < qs.length - 1) { d.step++; draw(); } else finish(); }
+  function draw() {
+    const i = d.step, q = qs[i] || {}, multi = !!q.multiSelect, picked = d.picked[i];
+    card.textContent = "";
+    if (qs.length > 1) { // where you are: the questions as steps, the answered ones can be gone back to
+      card.append(h("div.steps", qs.map((x, j) => h("button.step" + (j === i ? ".on" : "") + (d.picked[j].length ? ".done" : ""),
+        { disabled: j > i && !d.picked.slice(0, j).every((p) => p.length), onclick: () => { d.step = j; draw(); }, title: String(x.question || "") },
+        (d.picked[j].length && j !== i ? "✓ " : "") + (x.header || `Question ${j + 1}`))),
+        h("span.of", `${i + 1} of ${qs.length}`)));
+    }
+    card.append(h("div.ask-q", String(q.question || "")));
     const opts = h("div.opts");
-    (q.options || []).forEach((o) => {
-      const b = h("button.small", { "data-q": i, onclick: () => {
-        const label = String(o.label || "");
-        if (q.multiSelect) {
-          const k = picked[i].indexOf(label);
-          if (k >= 0) picked[i].splice(k, 1); else picked[i].push(label);
-          b.classList.toggle("on", picked[i].includes(label));
-          return;
-        }
-        picked[i] = [label];
-        card.querySelectorAll(`[data-q="${i}"]`).forEach((x) => x.classList.toggle("on", x === b));
-        others[i].value = "";
-        if (single) submit();
-      } }, String(o.label || ""));
-      opts.append(h("div.opt", b, o.description ? h("span.d", o.description) : null));
-    });
-    card.append(opts, h("div.btns", others[i]));
-  });
-  card.append(h("div.btns", { style: { marginTop: "8px" } }, single ? null : h("button.small.primary", { onclick: submit }, "Send"),
-    h("button.small.ghost", { onclick: () => send({ allow: false }), title: "Don't answer: it carries on without one" }, "Skip")));
+    for (const o of q.options || []) {
+      const label = String(o.label || "");
+      const on = picked.includes(label);
+      opts.append(h("button.opt" + (on ? ".on" : ""), { onclick: () => {
+        if (multi) { d.picked[i] = on ? picked.filter((x) => x !== label) : [...picked, label]; draw(); return; }
+        d.picked[i] = [label]; next();
+      } }, h("span.mark", multi ? (on ? "☑" : "☐") : on ? "●" : "○"), h("span.grow", h("span.l", label), o.description ? h("span.d", String(o.description)) : null)));
+    }
+    const own = picked.find((x) => !(q.options || []).some((o) => o.label === x));
+    card.append(opts);
+    const foot = h("div.btns");
+    if (i > 0) foot.append(h("button.link", { onclick: () => { d.step--; draw(); } }, "← Back"));
+    foot.append(own ? h("span.faint", `Your answer: ${own}`) : more("Something else…", () => {
+      const inp = h("input", { placeholder: "Your own answer, then Enter", onkeydown: (e) => {
+        if (e.key !== "Enter" || !inp.value.trim()) return;
+        d.picked[i] = multi ? [...picked, inp.value.trim()] : [inp.value.trim()];
+        next();
+      } });
+      setTimeout(() => inp.focus());
+      return inp;
+    }));
+    foot.append(h("span.grow"), h("button.link", { onclick: () => send({ allow: false }), title: "Don't answer: it carries on without one" }, "Skip"));
+    if (multi) foot.append(h("button.small.primary", { disabled: !picked.length, onclick: next }, i < qs.length - 1 ? "Next →" : "Send"));
+    card.append(foot);
+  }
+  draw();
   return card;
 }
 
@@ -813,9 +869,10 @@ function menu(anchor, items) {
 
 function outputTab(wt, state) {
   const title = h("span.title.grow");
+  const pics = h("div.pics");
   const followBtn = h("button.small", { onclick: () => { state.pick = null; tab.update(feature(wt)); } }, "Follow the queue");
   const out = h("div.out");
-  const el = h("div.view", h("div.subbar", title, followBtn), out);
+  const el = h("div.view", h("div.subbar", title, followBtn), pics, out);
   let shown = null, offset = 0, busy = false, timer = null, dead = false;
   async function pump() {
     if (busy || dead || !shown) return;
@@ -854,6 +911,14 @@ function outputTab(wt, state) {
       title.textContent = "";
       if (t) title.append(h("span", t.title), h("span.muted", `  ${t.status}${t.status === "running" && t.started ? " · " + dur(t.started) : ""}`));
       else title.append(h("span.muted", "Nothing has run here yet."));
+      const picSig = t ? JSON.stringify([t.id, t.images]) : "";
+      if (pics.dataset.sig !== picSig) {
+        pics.dataset.sig = picSig;
+        pics.textContent = "";
+        (t?.images || []).forEach((name, n) => pics.append(h("a.thumb", { href: attachmentUrl(wt, t, n), target: "_blank", rel: "noopener", title: `${name}: open it full size` },
+          h("img", { src: attachmentUrl(wt, t, n), alt: name, loading: "lazy" }), h("span", name))));
+        pics.hidden = !pics.children.length;
+      }
       if (target !== shown) {
         shown = target; offset = 0; out.textContent = "";
         if (!target) out.append(h("div.empty", h("p", "What the agent says and does shows up here, as it works.")));
@@ -1845,8 +1910,8 @@ function helpDialog() {
   const k = (keys, what) => h("div.li", h("span.grow", what), h("span", keys.map((x) => h("kbd", x))));
   dialog({ title: "How grove works", wide: true, body: [
     h("p", "A feature is a branch with a folder of its own (a git worktree). Each has a queue: prompts for the agent (✦) and shell commands ($), run one after the other. Default tasks go around them: after each prompt (tests, say) and when the queue is done (commit, push, CI)."),
-    h("p", "When the agent needs your OK or asks something, it shows up above the queue. Output shows what it says and does; Changes what it changed (per task); Preview your dev server; Files what it showed you. Open the agent or a shell for a real terminal."),
-    h("div.list", k(["n"], "New feature"), k(["c"], "New chat"), k(["a"], "Add a task (the box below the queue)"), k(["r"], "Run the queue"), k(["p"], "Pause after the current task"), k(["x"], "Stop now"),
+    h("p", "When an agent needs your OK or asks something, it lands in the inbox in the bottom right corner: every feature's, one after the other. Output shows what it says and does; Changes what it changed (per task); Preview your dev server; Files what it showed you. Open the agent or a shell for a real terminal."),
+    h("div.list", k(["n"], "New feature"), k(["c"], "New chat"), k(["a"], "Add a task (the box below the queue)"), k(["i"], "Show or tuck away the inbox (what's waiting for you)"), k(["r"], "Run the queue"), k(["p"], "Pause after the current task"), k(["x"], "Stop now"),
       k(["o"], "Open the agent here"), k(["m"], "Next model for this feature (default, opus, sonnet…)"), k(["t"], "A shell here"), k(["1", "–", "4"], "Output, Changes, Preview, Files"), k(["[", "]"], "Previous / next feature"), k(["v"], "Overview"), k(["s"], "Settings"),
       k(["f"], "Full screen: only the work (Esc leaves)"), k([MOD, "Shift", "F"], "Full screen, also from a terminal"), k(["b"], "Show or hide the sidebar"),
       k(["Shift", "Enter"], "In a terminal: a new line (Claude Code, Codex)"), k([MOD, "+ / −"], "In a terminal: bigger / smaller text")),
@@ -1858,6 +1923,63 @@ function agentPicker() {
   const d = dialog({ title: "Welcome to grove", sub: "Which coding agent should work on your features?", body: list, buttons: [{ label: "Not now" }], onclose: () => sessionStorage.setItem("grove.picked", "1") });
   for (const a of G.st.agents) list.append(h("div.li", h("div.grow", h("b", a.label), h("small", a.installed ? "installed" : "not installed yet: Tools installs it")),
     h("button.small" + (a.installed ? ".primary" : ""), { onclick: async () => { await act("settings/set", { name: "default_agent", value: a.key }); d.close(); if (!a.installed) toolsDialog(); } }, "Use " + a.label)));
+}
+
+// ================================================================ the inbox: what's waiting for you, in the corner
+
+/** Every feature's questions and permission prompts, one queue in the bottom right: one at a time, ‹ › to the others. */
+const INBOX = { open: true, pick: null, at: "", drafts: new Map() }; // drafts: ask id -> where you are in its questions
+function inboxItems() {
+  const r = R();
+  if (!r) return [];
+  const here = G.view.kind === "feature" ? G.view.wt : "";
+  const fs = [...r.features].sort((a, b) => (b.key === here) - (a.key === here)); // this feature's first
+  return fs.flatMap((f) => f.asks.map((a) => ({ f, a, key: `${f.key}/${a.id}` })));
+}
+function openInbox(wt) {
+  INBOX.open = true;
+  const item = wt && inboxItems().find((x) => x.f.key === wt);
+  if (item) INBOX.pick = item.key;
+  renderInbox();
+}
+function toggleInbox() { INBOX.open = !INBOX.open; renderInbox(); }
+function renderInbox() {
+  const box = $("#inbox");
+  const items = inboxItems();
+  const here = G.view.kind === "feature" ? G.view.wt : "";
+  if (here !== INBOX.at) { // you went to a feature: its question comes to the front
+    INBOX.at = here;
+    const mine = items.find((x) => x.f.key === here);
+    if (mine) INBOX.pick = mine.key;
+  }
+  if (!items.find((x) => x.key === INBOX.pick)) INBOX.pick = items[0]?.key || null;
+  const cur = items.find((x) => x.key === INBOX.pick);
+  for (const id of INBOX.drafts.keys()) if (!items.some((x) => x.a.id === id)) INBOX.drafts.delete(id);
+  // drawn again only when what's in it changes, so a half-typed answer survives
+  const sig = JSON.stringify([items.map((x) => [x.key, x.f.name, x.f.agent_label]), INBOX.open, INBOX.pick]);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  box.textContent = "";
+  box.hidden = !items.length;
+  if (!items.length) return;
+  box.classList.toggle("min", !INBOX.open);
+  const count = h("span.n", String(items.length));
+  if (!INBOX.open) {
+    box.append(h("button.ib-pill", { onclick: toggleInbox, title: "Show what's waiting for you (i)" }, h("span.q", "?"), "Waiting for you", count));
+    return;
+  }
+  const at = items.indexOf(cur);
+  const turn = (d) => () => { INBOX.pick = items[(at + d + items.length) % items.length].key; renderInbox(); };
+  const f = cur.f;
+  const where = G.view.kind === "feature" && G.view.wt === f.key;
+  box.append(h("div.ib-head", h("span.q", "?"),
+    h("span.grow", "Waiting for you"),
+    items.length > 1 ? h("span.pager", h("button.ghost.small.icon", { onclick: turn(-1), title: "The one before" }, "‹"), h("span", `${at + 1} / ${items.length}`), h("button.ghost.small.icon", { onclick: turn(1), title: "The next one" }, "›")) : null,
+    h("button.ghost.small.icon", { onclick: toggleInbox, title: "Tuck it away (i): it stays in the status bar" }, "–")));
+  box.append(h("div.ib-body",
+    h("div.ib-from", h("span.faint", `${f.agent_label} in `), h("b", f.name),
+      where ? null : h("button.link", { onclick: () => go({ kind: "feature", wt: f.key }), title: "Open the feature: its output says what led here" }, "Open →")),
+    askCard(f, cur.a)));
 }
 
 // ================================================================ toasts, notices, notifications
@@ -1897,13 +2019,13 @@ function watchTransitions() {
     G.prevFeatures[f.key] = now;
     if (!was) continue;
     let msg = "";
-    if (now.asks > was.asks) msg = `${f.agent_label} needs you: ${f.activity.replace(/^\? /, "")}`;
+    if (now.asks > was.asks) { msg = `${f.agent_label} needs you: ${f.activity.replace(/^\? /, "")}`; INBOX.open = true; }
     else if (now.failed && !was.failed) msg = f.activity.replace(/^✗ /, "") || "A task failed";
     else if (now.waiting && !was.waiting) msg = "Tasks done. Done adding runs the end tasks.";
     else if (now.done && !was.done && was.running) msg = "Queue done.";
     if (!msg) continue;
     const here = G.view.kind === "feature" && G.view.wt === f.key && !document.hidden;
-    if (!here) toast(`${f.name}: ${msg}`, now.failed ? "error" : now.asks ? "warn" : "ok", [{ label: "Show", fn: () => go({ kind: "feature", wt: f.key }) }]);
+    if (!here && !(now.asks > was.asks)) toast(`${f.name}: ${msg}`, now.failed ? "error" : now.asks ? "warn" : "ok", [{ label: "Show", fn: () => go({ kind: "feature", wt: f.key }) }]);
     if (notify && document.hidden && "Notification" in window && Notification.permission === "granted") {
       const n = new Notification(`grove · ${f.name}`, { body: msg, tag: f.key });
       n.onclick = () => { window.focus(); go({ kind: "feature", wt: f.key }); };
@@ -1930,7 +2052,7 @@ function renderStatus() {
     G.live ? h("span.dot.live") : h("span.dot.fail"), h("span" + (G.live ? "" : ".red"), G.live ? "live" : "offline")));
   if (r) bar.append(seg("", { title: r.path || "" }, h("span.faint", "~/"), r.name, here ? h("span.faint", " ⎇ " + (here.branch || "detached")) : null));
   if (running.length) bar.append(seg(".click.amber", { onclick: goTo(running), title: running.map((f) => f.name).join(", ") }, spinner(), `${running.length} running`));
-  if (asking.length) bar.append(seg(".click.amber", { onclick: goTo(asking), title: asking.map((f) => f.name).join(", ") }, "?", `${plural(asking.length, "feature")} waiting for you`));
+  if (asking.length) bar.append(seg(".click.amber", { onclick: () => openInbox(), title: asking.map((f) => f.name).join(", ") }, "?", `${plural(asking.length, "feature")} waiting for you`));
   if (failed.length) bar.append(seg(".click.red", { onclick: goTo(failed), title: failed.map((f) => f.name).join(", ") }, "✗", `${failed.length} failed`));
   const terms = st?.terms.filter((t) => t.alive).length || 0;
   if (terms) bar.append(seg("", { title: "Terminals running" }, h("span.faint", "$"), plural(terms, "terminal")));
@@ -2029,7 +2151,7 @@ document.addEventListener("keydown", (e) => {
   const body = f ? { repo: G.repo, wt: f.key } : null;
   const keys = {
     n: newFeatureDialog, c: () => chatDialog(), v: () => go({ kind: "overview" }), s: () => go({ kind: "settings" }), "?": helpDialog,
-    a: () => current?.focusComposer?.(),
+    a: () => current?.focusComposer?.(), i: () => toggleInbox(),
     r: () => body && act("queue/run", body), p: () => body && act("queue/pause", body), x: () => body && act("queue/stop", body),
     o: () => f && openAgent(f), m: () => f && cycleModel(f), t: () => body && openTerm({ kind: "shell", ...body }, f.key), P: () => body && act("feature/pin", body),
     1: () => current?.showTab?.("output"), 2: () => current?.showTab?.("changes"), 3: () => current?.showTab?.("preview"), 4: () => current?.showTab?.("files"),

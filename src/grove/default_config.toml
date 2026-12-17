@@ -86,6 +86,8 @@ Find the cause and fix it. Do not disable or skip checks to make them pass.
 #                  without changing anything (✨ Recommend: it suggests default tasks and settings)
 #   models       - the choices of a feature's Model toggle (empty = no toggle: the agent's default)
 #   model        - how the agent's CLI takes the chosen one; {model} becomes it
+#   attach       - lets it read the images attached to a prompt (kept in grove's state folder, outside
+#                  the worktree; the prompt lists their paths); {dir} becomes that folder
 #   grove_prompts - Claude Code only: when it wants to do something its permission mode
 #                  doesn't allow on its own, or asks you a question, grove shows it and
 #                  sends your answer back (through --permission-prompt-tool)
@@ -101,6 +103,7 @@ access_all = "--permission-mode bypassPermissions"
 access_read = "--permission-mode default --disallowedTools Bash,Edit,Write,MultiEdit,NotebookEdit"
 models = ["opus", "sonnet", "haiku"]
 model = "--model {model}"
+attach = "--add-dir {dir}"
 grove_prompts = true
 output = "claude-stream-json"
 stdin_prompt = ""
