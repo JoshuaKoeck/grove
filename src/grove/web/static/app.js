@@ -257,6 +257,7 @@ function render() {
   for (const [id, tv] of TERMS) if (!G.st.terms.find((t) => t.id === id)) tv.dispose();
   notices();
   watchTransitions();
+  renderInbox();
   if (G.dialogUpdate) G.dialogUpdate();
 }
 
@@ -454,7 +455,6 @@ function overviewView() {
 const TAB_NAMES = { output: "Output", changes: "Changes", preview: "Preview", files: "Files" };
 
 function featureView(wt) {
-  const asks = h("div");
   const list = h("div");
   const qtitle = h("span.n");
   const qempty = h("div.qempty", "Nothing queued. Tell the agent what to do, below.");
@@ -463,7 +463,7 @@ function featureView(wt) {
   const defaults = h("div.defaults", { onclick: () => go({ kind: "settings" }), title: "Default tasks: click to edit" });
   const composer = makeComposer(wt);
   const queueCol = h("div.queue-col",
-    h("div.scroll", asks, h("div.qhead", "Queue ", qtitle, clearBtn), list, qempty),
+    h("div.scroll", h("div.qhead", "Queue ", qtitle, clearBtn), list, qempty),
     hold,
     h("div.composer", composer.el, defaults));
   const tabsBar = h("div.tabs");
@@ -571,7 +571,6 @@ function featureView(wt) {
     qempty.hidden = f.tasks.length > 0;
     const shown = outputTarget(f, state);
     keyed(list, f.tasks, (t) => t.id, (t) => JSON.stringify([t, shown === t.id, f.alive, t.status === "running" ? Math.floor(Date.now() / 1000) : 0]), (t) => taskRow(f, t, shown === t.id, () => { state.pick = t.id; showTab("output"); tabObj.update?.(feature(wt)); drawQueue(feature(wt)); }));
-    keyed(asks, f.asks, (a) => a.id, (a) => a.id, (a) => askCard(f, a));
     const at = R().at_end;
     hold.hidden = !f.hold;
     if (f.hold) {
@@ -1813,8 +1812,8 @@ function helpDialog() {
   const k = (keys, what) => h("div.li", h("span.grow", what), h("span", keys.map((x) => h("kbd", x))));
   dialog({ title: "How grove works", wide: true, body: [
     h("p", "A feature is a branch with a folder of its own (a git worktree). Each has a queue: prompts for the agent (✦) and shell commands ($), run one after the other. Default tasks go around them: after each prompt (tests, say) and when the queue is done (commit, push, CI)."),
-    h("p", "When the agent needs your OK or asks something, it shows up above the queue. Output shows what it says and does; Changes what it changed (per task); Preview your dev server; Files what it showed you. Open the agent or a shell for a real terminal."),
-    h("div.list", k(["n"], "New feature"), k(["c"], "New chat"), k(["a"], "Add a task (the box below the queue)"), k(["r"], "Run the queue"), k(["p"], "Pause after the current task"), k(["x"], "Stop now"),
+    h("p", "When an agent needs your OK or asks something, it lands in the inbox in the bottom right corner: every feature's, one after the other. Output shows what it says and does; Changes what it changed (per task); Preview your dev server; Files what it showed you. Open the agent or a shell for a real terminal."),
+    h("div.list", k(["n"], "New feature"), k(["c"], "New chat"), k(["a"], "Add a task (the box below the queue)"), k(["i"], "Show or tuck away the inbox (what's waiting for you)"), k(["r"], "Run the queue"), k(["p"], "Pause after the current task"), k(["x"], "Stop now"),
       k(["o"], "Open the agent here"), k(["m"], "Next model for this feature (default, opus, sonnet…)"), k(["t"], "A shell here"), k(["1", "–", "4"], "Output, Changes, Preview, Files"), k(["[", "]"], "Previous / next feature"), k(["v"], "Overview"), k(["s"], "Settings"),
       k(["f"], "Full screen: only the work (Esc leaves)"), k([MOD, "Shift", "F"], "Full screen, also from a terminal"), k(["b"], "Show or hide the sidebar"),
       k(["Shift", "Enter"], "In a terminal: a new line (Claude Code, Codex)"), k([MOD, "+ / −"], "In a terminal: bigger / smaller text")),
@@ -1826,6 +1825,65 @@ function agentPicker() {
   const d = dialog({ title: "Welcome to grove", sub: "Which coding agent should work on your features?", body: list, buttons: [{ label: "Not now" }], onclose: () => sessionStorage.setItem("grove.picked", "1") });
   for (const a of G.st.agents) list.append(h("div.li", h("div.grow", h("b", a.label), h("small", a.installed ? "installed" : "not installed yet: Tools installs it")),
     h("button.small" + (a.installed ? ".primary" : ""), { onclick: async () => { await act("settings/set", { name: "default_agent", value: a.key }); d.close(); if (!a.installed) toolsDialog(); } }, "Use " + a.label)));
+}
+
+// ================================================================ the inbox: what's waiting for you, in the corner
+
+/** Every feature's questions and permission prompts, one queue in the bottom right: one open, the rest in a list. */
+const INBOX = { open: true, pick: null, at: "" };
+function inboxItems() {
+  const r = R();
+  if (!r) return [];
+  const here = G.view.kind === "feature" ? G.view.wt : "";
+  const fs = [...r.features].sort((a, b) => (b.key === here) - (a.key === here)); // this feature's first
+  return fs.flatMap((f) => f.asks.map((a) => ({ f, a, key: `${f.key}/${a.id}` })));
+}
+function openInbox(wt) {
+  INBOX.open = true;
+  const item = wt && inboxItems().find((x) => x.f.key === wt);
+  if (item) INBOX.pick = item.key;
+  renderInbox();
+}
+function toggleInbox() { INBOX.open = !INBOX.open; renderInbox(); }
+function renderInbox() {
+  const box = $("#inbox");
+  const items = inboxItems();
+  const here = G.view.kind === "feature" ? G.view.wt : "";
+  if (here !== INBOX.at) { // you went to a feature: its question comes to the front
+    INBOX.at = here;
+    const mine = items.find((x) => x.f.key === here);
+    if (mine) INBOX.pick = mine.key;
+  }
+  if (!items.find((x) => x.key === INBOX.pick)) INBOX.pick = items[0]?.key || null;
+  const cur = items.find((x) => x.key === INBOX.pick);
+  // drawn again only when what's in it changes, so a half-typed answer survives
+  const sig = JSON.stringify([items.map((x) => [x.key, x.f.name, x.f.agent_label]), INBOX.open, INBOX.pick]);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  box.textContent = "";
+  box.hidden = !items.length;
+  if (!items.length) return;
+  box.classList.toggle("min", !INBOX.open);
+  const count = h("span.n", String(items.length));
+  if (!INBOX.open) {
+    box.append(h("button.ib-pill", { onclick: toggleInbox, title: "Show what's waiting for you (i)" }, h("span.q", "?"), "Waiting for you", count));
+    return;
+  }
+  box.append(h("div.ib-head", h("span.q", "?"), h("span.grow", "Waiting for you"), count,
+    h("button.ghost.small.icon", { onclick: toggleInbox, title: "Tuck it away (i): it stays in the status bar" }, "–")));
+  if (items.length > 1) {
+    box.append(h("div.ib-list", items.map((x) => {
+      const q = x.a.kind === "question" ? String(x.a.questions?.[0]?.question || "a question") : `wants to ${x.a.what}`;
+      return h("div.ib-row" + (x.key === INBOX.pick ? ".on" : ""), { onclick: () => { INBOX.pick = x.key; renderInbox(); }, title: q },
+        h("span.who", x.f.name), h("span.what", q));
+    })));
+  }
+  const f = cur.f;
+  const where = G.view.kind === "feature" && G.view.wt === f.key;
+  box.append(h("div.ib-body",
+    h("div.ib-from", h("span.faint", "in "), h("b", f.name),
+      where ? null : h("button.ghost.small", { onclick: () => go({ kind: "feature", wt: f.key }), title: "Open the feature: its output says what led here" }, "Open →")),
+    askCard(f, cur.a)));
 }
 
 // ================================================================ toasts, notices, notifications
@@ -1865,13 +1923,13 @@ function watchTransitions() {
     G.prevFeatures[f.key] = now;
     if (!was) continue;
     let msg = "";
-    if (now.asks > was.asks) msg = `${f.agent_label} needs you: ${f.activity.replace(/^\? /, "")}`;
+    if (now.asks > was.asks) { msg = `${f.agent_label} needs you: ${f.activity.replace(/^\? /, "")}`; INBOX.open = true; }
     else if (now.failed && !was.failed) msg = f.activity.replace(/^✗ /, "") || "A task failed";
     else if (now.waiting && !was.waiting) msg = "Tasks done. Done adding runs the end tasks.";
     else if (now.done && !was.done && was.running) msg = "Queue done.";
     if (!msg) continue;
     const here = G.view.kind === "feature" && G.view.wt === f.key && !document.hidden;
-    if (!here) toast(`${f.name}: ${msg}`, now.failed ? "error" : now.asks ? "warn" : "ok", [{ label: "Show", fn: () => go({ kind: "feature", wt: f.key }) }]);
+    if (!here && !(now.asks > was.asks)) toast(`${f.name}: ${msg}`, now.failed ? "error" : now.asks ? "warn" : "ok", [{ label: "Show", fn: () => go({ kind: "feature", wt: f.key }) }]);
     if (notify && document.hidden && "Notification" in window && Notification.permission === "granted") {
       const n = new Notification(`grove · ${f.name}`, { body: msg, tag: f.key });
       n.onclick = () => { window.focus(); go({ kind: "feature", wt: f.key }); };
@@ -1898,7 +1956,7 @@ function renderStatus() {
     G.live ? h("span.dot.live") : h("span.dot.fail"), h("span" + (G.live ? "" : ".red"), G.live ? "live" : "offline")));
   if (r) bar.append(seg("", { title: r.path || "" }, h("span.faint", "~/"), r.name, here ? h("span.faint", " ⎇ " + (here.branch || "detached")) : null));
   if (running.length) bar.append(seg(".click.amber", { onclick: goTo(running), title: running.map((f) => f.name).join(", ") }, spinner(), `${running.length} running`));
-  if (asking.length) bar.append(seg(".click.amber", { onclick: goTo(asking), title: asking.map((f) => f.name).join(", ") }, "?", `${plural(asking.length, "feature")} waiting for you`));
+  if (asking.length) bar.append(seg(".click.amber", { onclick: () => openInbox(), title: asking.map((f) => f.name).join(", ") }, "?", `${plural(asking.length, "feature")} waiting for you`));
   if (failed.length) bar.append(seg(".click.red", { onclick: goTo(failed), title: failed.map((f) => f.name).join(", ") }, "✗", `${failed.length} failed`));
   const terms = st?.terms.filter((t) => t.alive).length || 0;
   if (terms) bar.append(seg("", { title: "Terminals running" }, h("span.faint", "$"), plural(terms, "terminal")));
@@ -1997,7 +2055,7 @@ document.addEventListener("keydown", (e) => {
   const body = f ? { repo: G.repo, wt: f.key } : null;
   const keys = {
     n: newFeatureDialog, c: () => chatDialog(), v: () => go({ kind: "overview" }), s: () => go({ kind: "settings" }), "?": helpDialog,
-    a: () => current?.focusComposer?.(),
+    a: () => current?.focusComposer?.(), i: () => toggleInbox(),
     r: () => body && act("queue/run", body), p: () => body && act("queue/pause", body), x: () => body && act("queue/stop", body),
     o: () => f && openAgent(f), m: () => f && cycleModel(f), t: () => body && openTerm({ kind: "shell", ...body }, f.key), P: () => body && act("feature/pin", body),
     1: () => current?.showTab?.("output"), 2: () => current?.showTab?.("changes"), 3: () => current?.showTab?.("preview"), 4: () => current?.showTab?.("files"),
