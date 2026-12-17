@@ -134,7 +134,7 @@ Previews come from a second port (the app's plus one, 7301 by default), with a k
 
 ## Deploy to Alf
 
-**Deploy** in the top bar deploys the feature on screen (or the main checkout): its branch, with uncommitted changes. grove finds the app's `alf.toml` (asking which, if there are several) and runs `alf deploy` in a terminal in the page, so you see the build and can answer alf's questions.
+**Deploy** in the top bar deploys the feature on screen (or the main checkout): its branch, with uncommitted changes. grove finds the app's `alf.toml` (asking which, if there are several) and runs `alf deploy` in a terminal in the page, so you see the build and can answer alf's questions. The dialog says where it goes before you deploy: the project, its organization (the one `alf.toml` names, else the one alf uses, which `alf use <org>` changes) and who alf is signed in as. Launching says which organization the new project goes in.
 
 - **Live**: build it and put it live.
 - **Candidate**: start the new version beside the live one (`--candidate`). Try it, then promote or discard it in the dashboard (**Dashboard ↗**).

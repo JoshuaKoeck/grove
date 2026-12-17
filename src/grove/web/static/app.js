@@ -1553,7 +1553,8 @@ async function deployDialog(wt) {
     return;
   }
   if (info.state === "launch") {
-    d.setBody(h("p", `There's no alf.toml in ${from} yet. Launching puts it on Alf: a project, its databases, an alf.toml beside the code, and its first deploy. alf asks what it needs.`));
+    d.setBody([h("p", `There's no alf.toml in ${from} yet. Launching puts it on Alf: a project, its databases, an alf.toml beside the code, and its first deploy. alf asks what it needs.`),
+      alfTarget([["Organization", info.account.org || "the one alf uses", "the new project goes here (alf use <org> picks another)"], ["Signed in as", info.account.email]])]);
     d.setButtons([{ label: "Cancel" }, { label: "Launch on Alf", cls: "primary", fn: () => term({ kind: "launch" }) }]);
     return;
   }
@@ -1564,10 +1565,11 @@ async function deployDialog(wt) {
   function draw() {
     body.textContent = "";
     const c = info.configs[cfg];
-    if (info.configs.length > 1) body.append(h("label.field", h("span", "Which app"), h("select", { onchange: (e) => { cfg = +e.target.value; draw(); } }, info.configs.map((x, i) => h("option", { value: i, selected: i === cfg }, `${x.project} · ${x.where}`)))));
-    else body.append(h("div.note", h("span", "App  "), h("b", `${c.project} · ${c.where}`)));
+    if (info.configs.length > 1) body.append(h("label.field", h("span", "Which app"), h("select", { onchange: (e) => { cfg = +e.target.value; draw(); } }, info.configs.map((x, i) => h("option", { value: i, selected: i === cfg }, `${x.org ? x.org + " / " : ""}${x.project} · ${x.where}`)))));
+    body.append(alfTarget([["Project", c.project], ["Organization", c.org || "the one alf uses", c.org_from_toml ? "from alf.toml" : "the one alf uses: alf.toml names none"],
+      ["alf.toml", c.where], ["Signed in as", info.account.email]]));
     if (c.missing) {
-      body.append(h("div.warn", `${c.project} isn't on Alf anymore: it was deleted, or alf.toml names another organization. Create it again sets it up from what alf.toml describes (alf launch), and deploys it.`));
+      body.append(h("div.warn", `${c.org || "Your organization"} has no project ${c.project}: it was deleted, or alf.toml names another organization. Create it again sets it up from what alf.toml describes (alf launch), and deploys it.`));
       d.setButtons([{ left: h("a", { href: c.dashboard, target: "_blank" }, "Dashboard ↗") }, { label: "Cancel" }, { label: "Create it again", cls: "primary", fn: () => term({ kind: "launch", config_folder: "" }) }]);
       return;
     }
@@ -1579,6 +1581,12 @@ async function deployDialog(wt) {
   }
   d.setBody(body);
   draw();
+}
+
+/** Where a deploy goes: rows of [what, value, a note], each value in bold; rows without a value are left out. */
+function alfTarget(rows) {
+  return h("div.note.alf-target", rows.filter((r) => r[1]).map(([k, v, note]) =>
+    h("div", h("span", k), h("b", v), h("small.faint", note || ""))));  // three cells a row: the grid stays in step
 }
 
 async function toolsDialog() {
