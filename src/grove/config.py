@@ -50,6 +50,14 @@ class Agent:
     access: dict[str, str] = field(default_factory=dict)  # level -> what {access} becomes
     grove_prompts: bool = False  # Claude Code: its permission prompts and questions come to grove
     read_only: str = ""  # what {access} becomes to look without changing anything (✨ Recommend)
+    models: list[str] = field(default_factory=list)  # the choices a feature's Model toggle offers
+    model: str = ""  # how the agent's CLI takes one: "--model {model}"
+
+    def model_argv(self, model: str) -> list[str]:
+        """The arguments for this model: none for the agent's own default, or a model it doesn't offer."""
+        if not model or model not in self.models or "{model}" not in self.model:
+            return []
+        return [model if p == "{model}" else p for p in shlex.split(self.model)]
 
     @property
     def has_access(self) -> bool:
@@ -281,6 +289,8 @@ def load_settings(user_config: bool = True) -> Settings:
             access={level: str(a.get(f"access_{level}", "")) for level in ACCESS},
             grove_prompts=bool(a.get("grove_prompts", False)),
             read_only=str(a.get("access_read", "")),
+            models=[str(m) for m in a.get("models", []) if str(m).strip()],
+            model=str(a.get("model", "")),
         )
     if not agents:
         raise ConfigError("no agents configured")

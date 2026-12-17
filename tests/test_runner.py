@@ -1,4 +1,7 @@
+import sys
+import textwrap
 import time
+from pathlib import Path
 
 from grove import actions, config, git, runner
 from grove.formatters import ClaudeStream, plain
@@ -346,3 +349,37 @@ def test_claude_stream_leaves_a_subagents_steps_out():
 def test_a_log_line_as_text_has_no_colours():
     assert plain("\x1b[32m⏺\x1b[0m \x1b[1mBash\x1b[0m  ls") == "⏺ Bash  ls"
     assert plain("\x1fsome **markdown**") == "some **markdown**"
+
+
+def test_a_feature_runs_on_the_model_you_picked(env):
+    """The Model toggle: the agent's own default until you pick one, then its CLI is told (model = ...)."""
+    script = env.root.parent / "argv_agent.py"
+    script.write_text("import sys; print('ARGS', ' '.join(sys.argv[1:]))\n")
+    py, agent = Path(sys.executable).as_posix(), script.as_posix()
+    cfg = env.config / "config.toml"
+    cfg.write_text(cfg.read_text() + textwrap.dedent(f"""
+        [agents.argv]
+        label = "Argv"
+        run = "'{py}' '{agent}' {{prompt}}"
+        models = ["big", "small"]
+        model = "--model {{model}}"
+        """))
+    repo = git.find_repo(env.root)
+    settings = config.load_settings()
+    a = settings.agents["argv"]
+    assert a.model_argv("big") == ["--model", "big"]
+    assert a.model_argv("") == [] and a.model_argv("huge") == []  # the default, and one it doesn't offer
+    assert settings.agents["claude"].model_argv("opus") == ["--model", "opus"]  # grove's own default list
+
+    path = actions.create_worktree(repo, settings, "feat", base="main", agent="argv")
+    store = Store(repo.state_root)
+    task = actions.add_task(repo, settings, path, "prompt", "one", start=False)
+    runner.run(repo.root, path)
+    assert "ARGS one\n" in store.log_path(path, task.id).read_text()  # no model: the agent's default
+
+    with store.edit(path) as st:
+        st.model = "small"
+    task = actions.add_task(repo, settings, path, "prompt", "two", start=False)
+    runner.run(repo.root, path)
+    log = store.log_path(path, task.id).read_text()
+    assert "▶ Argv · small" in log and "ARGS two --model small" in log
