@@ -21,7 +21,7 @@
     <div class="wrap nav-inner">
       <a class="brand" href="#top" aria-label="grove, back to top">
         <img src="assets/logo.svg" alt="" width="20" height="20">
-        <span>grove</span>
+        <span>grove<i class="caret" aria-hidden="true"></i></span>
       </a>
       <nav aria-label="Sections">
         <a href="#features">Features</a>
@@ -71,7 +71,7 @@
     <section class="shot-sec">
       <div class="wrap">
         <figure class="shot" data-tilt>
-          <img src="shots/feature.svg" alt="grove in a browser: the login-page feature with its queue running, and the Output tab showing what the agent read, changed and tested. The sidebar lists the other features, one waiting for you and one with a failed task, and two chats." width="1880" height="1100" loading="eager">
+          <img src="shots/feature.svg" alt="grove in a browser: the login-page feature with its queue running, and the Output tab showing what the agent read, changed and tested. In the corner, a question from the checkout feature waits with its answers as buttons; the status line at the bottom says one feature is running, two are waiting and one failed." width="1880" height="1100" loading="eager">
         </figure>
       </div>
     </section>
@@ -102,8 +102,8 @@
         </article>
         <article class="feature" data-reveal style="--d: 0.08s">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/></svg>
-          <h3>Any agent</h3>
-          <p>Claude Code, Codex, OpenCode or your own command. Choose a default once, switch per feature, and keep plain chats for <code>/mcp</code> or a quick <code>!</code> command.</p>
+          <h3>Any agent, any model</h3>
+          <p>Claude Code, Codex, OpenCode or your own command. Choose a default once, then switch the agent or its model (<code>opus</code>, <code>sonnet</code>, <code>haiku</code>) per feature with one click.</p>
         </article>
         <article class="feature" data-reveal style="--d: 0.16s">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.2 1.2L7 4.8M3.5 12l1.2 1.2L7 10.8"/><circle cx="5" cy="18" r="1.6"/></svg>
@@ -128,7 +128,7 @@
         <article class="feature" data-reveal style="--d: 0s">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5h15a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 3.5V16h-1A1.5 1.5 0 0 1 3 14.5v-8A1.5 1.5 0 0 1 4.5 5z"/><path d="M8.8 10.6l2.1 2.1 4.3-4.3"/></svg>
           <h3>It asks, you answer</h3>
-          <p>When Claude Code wants to do something it may not, or asks you to pick, the queue waits and a card shows up in grove. Allow it once or always, or tell it what to do instead.</p>
+          <p>When Claude Code wants to do something it may not, or asks you to pick, the queue waits. Every feature's questions wait in one box in the corner, one at a time: allow it once or always, or tell it what to do instead.</p>
         </article>
         <article class="feature" data-reveal style="--d: 0.08s">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
@@ -154,6 +154,21 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>
           <h3>Sets itself up</h3>
           <p>Missing Claude Code, Codex, OpenCode or <code>gh</code>? grove offers to install it and sign you in. <b>↑ Update</b> shows up when there's a newer grove.</p>
+        </article>
+        <article class="feature" data-reveal style="--d: 0s">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><path d="M3 16l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.6"/></svg>
+          <h3>Pictures in prompts</h3>
+          <p>Paste a screenshot or drop a diagram on the box, or click <b>📎</b>: it goes to the agent with the prompt.</p>
+        </article>
+        <article class="feature" data-reveal style="--d: 0.08s">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12"/><path d="M6 10h1.5M10 10h1.5M14 10h1.5M6 14h12"/></svg>
+          <h3>Keys for everything</h3>
+          <p>It looks and types like a terminal tool. <b>n</b> a new feature, <b>c</b> a chat, <b>1</b>–<b>4</b> the tabs, <b>f</b> full screen. The status line says what's running and what needs you.</p>
+        </article>
+        <article class="feature" data-reveal style="--d: 0.16s">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H4z"/><path d="M8 20h8M12 16v4"/><path d="M8 9.5l2.5 2.5L16 7"/></svg>
+          <h3>Your work, not grove's</h3>
+          <p>State and logs live in <code>.git/grove</code>, so nothing of grove's is ever committed. Your settings and default tasks stay in grove's config.</p>
         </article>
       </div>
     </section>
@@ -266,10 +281,12 @@
     <div class="foot-scene">
       <div class="forest" data-forest data-seed="2027" data-clearing="0" data-tall="2.3" data-grow="view" aria-hidden="true"></div>
     </div>
-    <div class="wrap foot-inner">
+    <div class="foot-inner">
       <span class="brand small"><img src="assets/logo.svg" alt="" width="20" height="20"><span>grove</span></span>
-      <span class="muted">No cookies. No tracking. Just a page.</span>
-      <a href="https://github.com/JoshuaKoeck/grove" rel="noopener">Source on GitHub</a>
+      <span>No cookies. No tracking. Just a page.</span>
+      <span class="fill"></span>
+      <a href="#install">install</a>
+      <a href="https://github.com/JoshuaKoeck/grove" rel="noopener">source on GitHub ↗</a>
     </div>
   </footer>
 
