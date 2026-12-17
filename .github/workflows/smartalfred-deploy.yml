@@ -1,0 +1,27 @@
+# Deploys the website (site/, Alf project grove) on pushes to main that change it.
+# Written by `alf ci github`; the paths filter is ours. The token is the SMARTALFRED_TOKEN secret.
+# The job fails when the deployment does, with the reason. Docs: https://runalf.com/docs/deploying-code
+name: Deploy to Alf
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/smartalfred-deploy.yml"
+  workflow_dispatch:
+concurrency:
+  group: smartalfred-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    env:
+      SMARTALFRED_TOKEN: ${{ secrets.SMARTALFRED_TOKEN }}
+      SMARTALFRED_PROJECT: grove
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy
+        run: curl -fsSL https://runalf.com/deploy.sh | sh
