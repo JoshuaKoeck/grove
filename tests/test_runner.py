@@ -1,7 +1,7 @@
 import time
 
 from grove import actions, config, git, runner
-from grove.formatters import ClaudeStream
+from grove.formatters import ClaudeStream, plain
 from grove.store import Store
 
 
@@ -263,9 +263,9 @@ def test_claude_stream_formatter():
         '{"type":"result","subtype":"success","is_error":false,"duration_ms":4200,"num_turns":3,"total_cost_usd":0.12}',
     ]:
         out += f.feed(ev)
-    text = "\n".join(out)
+    text = "\n".join(plain(x) for x in out)
     assert "Claude session abcdef12" in text
-    assert "⏺ Bash  npm test" in text and "⎿ 3 passed" in text
+    assert "⏺ Bash  npm test" in text and "│ 3 passed" in text
     assert "✓ Claude finished · 4s · 3 turns · $0.12" in text
     assert not f.is_error
 
@@ -284,3 +284,65 @@ def test_default_agents_send_prompts_safely_on_windows():
     data = tomllib.loads(resources.files("grove").joinpath("default_config.toml").read_text(encoding="utf-8"))
     assert data["agents"]["claude"]["stdin_prompt"] == ""
     assert data["agents"]["codex"]["stdin_prompt"] == "-"
+
+
+def _stream(events: list[dict], cwd: str = "/w") -> list[str]:
+    import json
+
+    f = ClaudeStream(cwd)
+    out: list[str] = []
+    for ev in events:
+        out += f.feed(json.dumps(ev))
+    return [plain(x) for x in out]
+
+
+def _call(tid: str, name: str, **inp) -> dict:
+    return {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": tid, "name": name, "input": inp}]}}
+
+
+def _result(tid: str, content, is_error: bool = False) -> dict:
+    return {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": tid, "content": content,
+                                                     "is_error": is_error}]}}
+
+
+def test_claude_stream_keeps_a_results_lines():
+    out = _stream([_call("a", "Bash", command="alf services"),
+                   _result("a", "NAME   STATE\nweb    running\napi    sleeping\ndb     running\nq      running\nx      running")])
+    assert out == ["⏺ Bash  alf services", "  │ NAME   STATE", "  │ web    running", "  │ api    sleeping",
+                   "  │ db     running", "  │ … +2 lines"]
+
+
+def test_claude_stream_puts_each_result_under_its_call():
+    """Calls side by side: the second waits for the first's result, whichever finishes first."""
+    out = _stream([_call("a", "Bash", command="sed -n 1,5p a.py"), _call("b", "Bash", command="grep -n x b.py"),
+                   _result("b", "3: x = 1"), _result("a", "import os")])
+    assert out == ["⏺ Bash  sed -n 1,5p a.py", "  │ import os", "⏺ Bash  grep -n x b.py", "  │ 3: x = 1"]
+
+
+def test_claude_stream_says_little_where_a_result_says_little():
+    out = _stream([
+        _call("r", "Read", file_path="/w/src/app.py"), _result("r", "     1\timport os\n     2\t\n     3\tx = 1"),
+        _call("e", "Edit", file_path="/w/src/app.py", old_string="x = 1", new_string="x = 2\ny = 3"),
+        _result("e", "The file /w/src/app.py has been updated successfully."),
+        _call("t", "TodoWrite", todos=[{"content": "Fix it", "status": "completed"}, {"content": "Test it", "status": "in_progress"}]),
+        _result("t", "Todos have been modified successfully."),
+        _call("m", "mcp__claude_ai_Alf__deploy", project="shop"), _result("m", [{"type": "text", "text": "deployed"}]),
+        _call("x", "Bash", command="false"), _result("x", "Exit code 1\nboom", is_error=True),
+    ])
+    assert out == ["⏺ Read  src/app.py", "  │ Read 3 lines",
+                   "⏺ Edit  src/app.py", "  │ +2 −1 lines",
+                   "⏺ TodoWrite", "  │ ☒ Fix it", "  │ ◼ Test it",
+                   "⏺ Alf · deploy  shop", "  │ deployed",
+                   "⏺ Bash  false", "  │ ✗ Exit code 1", "  │ boom"]
+
+
+def test_claude_stream_leaves_a_subagents_steps_out():
+    sub = _call("s1", "Bash", command="ls")
+    sub["parent_tool_use_id"] = "ag"
+    out = _stream([_call("ag", "Agent", description="Look around", prompt="..."), sub, _result("ag", "Found it.")])
+    assert out == ["⏺ Agent  Look around", "  │ Found it."]
+
+
+def test_a_log_line_as_text_has_no_colours():
+    assert plain("\x1b[32m⏺\x1b[0m \x1b[1mBash\x1b[0m  ls") == "⏺ Bash  ls"
+    assert plain("\x1fsome **markdown**") == "some **markdown**"
