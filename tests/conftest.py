@@ -77,12 +77,15 @@ def env(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def app(env):
+def app(env, monkeypatch):
     """grove's server on free ports, with the test repo added."""
     with open(env.config / "config.toml", "a") as f:
         f.write("\ncheck_updates = false\n")
-    from grove.web import api, server
+    from grove.web import api, preview, server
 
+    # run on an Alf computer, the server would share its ports there (a public link, kept after the
+    # test) and change its links mid-test: a test's server stays on this computer
+    monkeypatch.setattr(preview, "on_alf", lambda: False)
     api.register(env.root)
     for _ in range(20):
         s = server.Server("127.0.0.1", random.randrange(20000, 60000, 2))
