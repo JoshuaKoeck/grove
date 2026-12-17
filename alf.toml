@@ -5,9 +5,12 @@
 project = "grove"
 organization = "root"
 
-# The app (static site), built from the Dockerfile.
+# The website (site/): a static site built from site/Dockerfile, in site/.
+# This file is at the top so `alf deploy` works from the repository's root. computer/alf.toml is
+# the "Deploy on Alf" button's file (a [template]): alf deploy leaves it alone.
 [services.web]
-dockerfile = "Dockerfile"
+dockerfile = "site/Dockerfile"
+context = "site"
 # Uncomment to set these here instead of in the dashboard (the file wins at each deploy):
 # size = "s"            # xs, s, m, l, xl, 2xl: its memory and cores, billed by the hour awake
 # sleep = "10m"         # how long without visitors before it sleeps ("never": it stays up)
