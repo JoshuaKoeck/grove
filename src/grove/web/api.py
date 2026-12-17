@@ -280,6 +280,7 @@ class Grove:
             "terms": self.terms.list(),
             "notices": [n.to_json() for n in self.notices],
             "updates": [{"title": c.title, "date": c.date} for c in self.updates],
+            "restart_needed": update.restart_needed(),
             "config_error": self.config_error,
             "alf_ad": settings.alf_ad and not os.environ.get("GROVE_ON_ALF") and not preview.on_alf(),
             "settings": {k: getattr(settings, k) for k in SETTABLE},
@@ -874,6 +875,12 @@ class Grove:
             raise Problem("No such access level.")
         with c.store.edit(w.path) as st:
             st.access = level
+        return {}
+
+    def do_grove_restart(self, body: dict) -> dict:
+        """grove was updated from outside the page: start the installed one in this one's place."""
+        self.notice("grove restarts now with the installed version, and this page reloads.")
+        threading.Timer(1.5, self.restart).start()
         return {}
 
     def do_feature_model(self, body: dict) -> dict:

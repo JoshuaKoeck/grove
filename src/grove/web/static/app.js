@@ -311,12 +311,13 @@ function renderTop() {
   }
   const acts = $("#top-actions");
   const n = r?.suggestions || 0;
-  const sig2 = JSON.stringify([n, st.updates.length, !!r]);
+  const sig2 = JSON.stringify([n, st.updates.length, !!r, !!st.restart_needed]);
   if (acts.dataset.sig === sig2) return;
   acts.dataset.sig = sig2;
   acts.textContent = "";
   if (n) acts.append(h("button.sug", { onclick: suggestionsDialog, title: "What your agents suggest for grove's tasks and settings" }, `✨ ${plural(n, "suggestion")}`));
-  if (st.updates.length) acts.append(h("button.upd", { onclick: updateDialog, title: "A newer grove is out" }, "↑ Update"));
+  if (st.restart_needed) acts.append(h("button.upd", { onclick: restartDialog, title: "A newer grove is installed: it shows once grove restarts" }, "↻ Restart grove"));
+  else if (st.updates.length) acts.append(h("button.upd", { onclick: updateDialog, title: "A newer grove is out" }, "↑ Update"));
   if (r) acts.append(h("button", { onclick: () => deployDialog(G.view.kind === "feature" ? G.view.wt : ""), title: "Deploy to Alf", html: `${ALF}<span>Deploy</span>` }));
   acts.append(
     h("button.ghost", { onclick: toolsDialog, title: "Install or sign in the tools grove runs" }, "Tools"),
@@ -1809,6 +1810,12 @@ async function toolsDialog() {
     }
     d.setBody([list, h("p", "Installing runs the tool's own installer in a terminal here, then its sign-in when it has one.")]);
   } catch (e) { d.err(e.message); }
+}
+
+function restartDialog() {
+  dialog({ title: "Restart grove", body: [h("p", "A newer grove was installed while this one runs (grove update, uv or the installer): this page and grove's server are still the version they started as. Restarting starts the installed one in this one's place, and this page reloads."),
+    h("p", "Queues keep going. Terminals open in grove (shells, deploys) close.")],
+    buttons: [{ label: "Later" }, { label: "Restart", cls: "primary", fn: () => act("grove/restart") }] });
 }
 
 async function updateDialog() {

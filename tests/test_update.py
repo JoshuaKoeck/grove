@@ -79,3 +79,23 @@ def test_install_command_is_the_installers(monkeypatch):
     assert update.install_argv() is None
 
 
+
+
+def test_restart_needed_when_a_newer_grove_is_installed_under_it(monkeypatch, tmp_path):
+    """grove update or uv replace the files while grove runs on with the code it started with."""
+    build = tmp_path / "_build.py"
+    monkeypatch.setattr(update, "__file__", str(tmp_path / "update.py"))
+    monkeypatch.setattr(update, "_on_disk", (-1.0, ""))
+    installed_as(monkeypatch)
+
+    build.write_text(f'COMMIT = "{OLD}"\nDATE = "2026-12-16T10:00:00+01:00"\n')
+    assert not update.restart_needed()
+
+    build.write_text(f'COMMIT = "{"c" * 40}"\nDATE = "2026-12-17T10:00:00Z"\n')
+    import os
+    os.utime(build, (1, 1))  # a new mtime, however fast the test runs
+    assert update.on_disk() == "c" * 40
+    assert update.restart_needed()
+
+    installed_as(monkeypatch, "$Format:%H$", "$Format:%cI$")  # a source checkout: nothing to restart into
+    assert not update.restart_needed()

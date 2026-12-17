@@ -46,6 +46,30 @@ def installed() -> tuple[str, str]:
     return "", ""
 
 
+_on_disk: tuple[float, str] = (-1.0, "")  # (_build.py's mtime, its commit), read again only when it changes
+
+
+def on_disk() -> str:
+    """The commit of the grove installed now. An update from outside the page (grove update, uv, the
+    installer) replaces the files while this grove runs on with the code it started with."""
+    global _on_disk
+    f = Path(__file__).with_name("_build.py")
+    try:
+        mtime = f.stat().st_mtime
+        if mtime != _on_disk[0]:
+            m = re.search(r'^COMMIT = "([0-9a-f]{40})"', f.read_text(encoding="utf-8"), re.M)
+            _on_disk = (mtime, m[1] if m else "")
+    except OSError:
+        return ""
+    return _on_disk[1]
+
+
+def restart_needed() -> bool:
+    """A newer grove is installed than the one running: it shows once grove restarts."""
+    running, disk = installed()[0], on_disk()
+    return bool(running and disk and disk != running)
+
+
 def describe() -> str:
     commit, date = installed()
     if not commit:
