@@ -691,60 +691,77 @@ function makeComposer(wt) {
   return { el: h("div.box", ta, h("div.bar", seg, hint, addBtn)), focus: () => ta.focus(), destroy() {} };
 }
 
+/** One ask, a little at a time: a question's options are one click each, and several questions come one after the other. */
 function askCard(f, a) {
   const send = (reply) => act("ask/answer", { repo: G.repo, wt: f.key, id: a.id, reply });
+  const card = h("div.ask");
+  const more = (label, fill) => { // what you rarely need waits behind a link
+    const link = h("button.link", { onclick: () => { link.replaceWith(fill()); } }, label);
+    return link;
+  };
   if (a.kind !== "question") {
-    const instead = h("input", { placeholder: "…or tell it what to do instead (Enter)", onkeydown: (e) => { if (e.key === "Enter" && instead.value.trim()) send({ allow: false, message: instead.value.trim() }); } });
-    return h("div.ask",
-      h("div.h", h("span.q", "?"), h("span", `${f.agent_label} wants to ${a.what}`)),
+    const instead = () => {
+      const inp = h("input", { placeholder: "Tell it what to do instead, then Enter", onkeydown: (e) => { if (e.key === "Enter" && inp.value.trim()) send({ allow: false, message: inp.value.trim() }); } });
+      setTimeout(() => inp.focus());
+      return inp;
+    };
+    card.append(h("div.ask-q", `${f.agent_label} wants to ${a.what}`),
       a.detail ? h("pre", a.detail) : null,
       h("div.btns",
         h("button.small.success", { onclick: () => send({ allow: true }) }, "Allow"),
-        h("button.small", { onclick: () => send({ allow: true, always: true }), title: "Allow this now, and the same kind of thing in this feature from now on" }, `Always allow ${a.rule} here`),
-        h("button.small.danger", { onclick: () => send({ allow: false, message: instead.value.trim() }) }, "Don't allow"),
-        instead));
+        h("button.small.danger", { onclick: () => send({ allow: false }) }, "Don't allow"),
+        h("span.grow"),
+        more("More…", () => h("div.btns.wide",
+          h("button.small", { onclick: () => send({ allow: true, always: true }), title: "Allow this now, and the same kind of thing in this feature from now on" }, `Always allow ${a.rule} here`),
+          instead()))));
+    return card;
   }
   const qs = a.questions || [];
-  const single = qs.length === 1 && !qs[0].multiSelect;
-  const picked = qs.map(() => []);
-  const others = qs.map((q, i) => h("input", { placeholder: single ? "Or your own answer, then Enter" : "Or your own answer" + (q.multiSelect ? " (several choices allowed above)" : ""),
-    oninput: () => { if (others[i].value.trim() && !q.multiSelect) { picked[i] = []; card.querySelectorAll(`[data-q="${i}"]`).forEach((b) => b.classList.remove("on")); } },
-    onkeydown: (e) => { if (e.key === "Enter" && single && others[i].value.trim()) submit(); } }));
-  function submit() {
+  const d = INBOX.drafts.get(a.id) || { step: 0, picked: qs.map(() => []) };
+  INBOX.drafts.set(a.id, d);
+  function finish() {
     const answers = {};
-    for (let i = 0; i < qs.length; i++) {
-      let chosen = [...picked[i]];
-      const other = others[i].value.trim();
-      if (other) chosen = qs[i].multiSelect ? [...chosen, other] : [other];
-      if (!chosen.length) { toast("Pick an answer for each question, or Skip", "warn"); return; }
-      answers[String(qs[i].question || "")] = chosen.join(", ");
-    }
+    qs.forEach((q, i) => { answers[String(q.question || "")] = d.picked[i].join(", "); });
     send({ answers });
   }
-  const card = h("div.ask");
-  qs.forEach((q, i) => {
-    card.append(h("div.h", h("span.q", "?"), h("span", `${f.agent_label} asks`), q.header ? h("span.hd", "· " + q.header) : null), h("div.question", String(q.question || "")));
+  function next() { if (d.step < qs.length - 1) { d.step++; draw(); } else finish(); }
+  function draw() {
+    const i = d.step, q = qs[i] || {}, multi = !!q.multiSelect, picked = d.picked[i];
+    card.textContent = "";
+    if (qs.length > 1) { // where you are: the questions as steps, the answered ones can be gone back to
+      card.append(h("div.steps", qs.map((x, j) => h("button.step" + (j === i ? ".on" : "") + (d.picked[j].length ? ".done" : ""),
+        { disabled: j > i && !d.picked.slice(0, j).every((p) => p.length), onclick: () => { d.step = j; draw(); }, title: String(x.question || "") },
+        (d.picked[j].length && j !== i ? "✓ " : "") + (x.header || `Question ${j + 1}`))),
+        h("span.of", `${i + 1} of ${qs.length}`)));
+    }
+    card.append(h("div.ask-q", String(q.question || "")));
     const opts = h("div.opts");
-    (q.options || []).forEach((o) => {
-      const b = h("button.small", { "data-q": i, onclick: () => {
-        const label = String(o.label || "");
-        if (q.multiSelect) {
-          const k = picked[i].indexOf(label);
-          if (k >= 0) picked[i].splice(k, 1); else picked[i].push(label);
-          b.classList.toggle("on", picked[i].includes(label));
-          return;
-        }
-        picked[i] = [label];
-        card.querySelectorAll(`[data-q="${i}"]`).forEach((x) => x.classList.toggle("on", x === b));
-        others[i].value = "";
-        if (single) submit();
-      } }, String(o.label || ""));
-      opts.append(h("div.opt", b, o.description ? h("span.d", o.description) : null));
-    });
-    card.append(opts, h("div.btns", others[i]));
-  });
-  card.append(h("div.btns", { style: { marginTop: "8px" } }, single ? null : h("button.small.primary", { onclick: submit }, "Send"),
-    h("button.small.ghost", { onclick: () => send({ allow: false }), title: "Don't answer: it carries on without one" }, "Skip")));
+    for (const o of q.options || []) {
+      const label = String(o.label || "");
+      const on = picked.includes(label);
+      opts.append(h("button.opt" + (on ? ".on" : ""), { onclick: () => {
+        if (multi) { d.picked[i] = on ? picked.filter((x) => x !== label) : [...picked, label]; draw(); return; }
+        d.picked[i] = [label]; next();
+      } }, h("span.mark", multi ? (on ? "☑" : "☐") : on ? "●" : "○"), h("span.grow", h("span.l", label), o.description ? h("span.d", String(o.description)) : null)));
+    }
+    const own = picked.find((x) => !(q.options || []).some((o) => o.label === x));
+    card.append(opts);
+    const foot = h("div.btns");
+    if (i > 0) foot.append(h("button.link", { onclick: () => { d.step--; draw(); } }, "← Back"));
+    foot.append(own ? h("span.faint", `Your answer: ${own}`) : more("Something else…", () => {
+      const inp = h("input", { placeholder: "Your own answer, then Enter", onkeydown: (e) => {
+        if (e.key !== "Enter" || !inp.value.trim()) return;
+        d.picked[i] = multi ? [...picked, inp.value.trim()] : [inp.value.trim()];
+        next();
+      } });
+      setTimeout(() => inp.focus());
+      return inp;
+    }));
+    foot.append(h("span.grow"), h("button.link", { onclick: () => send({ allow: false }), title: "Don't answer: it carries on without one" }, "Skip"));
+    if (multi) foot.append(h("button.small.primary", { disabled: !picked.length, onclick: next }, i < qs.length - 1 ? "Next →" : "Send"));
+    card.append(foot);
+  }
+  draw();
   return card;
 }
 
@@ -1829,8 +1846,8 @@ function agentPicker() {
 
 // ================================================================ the inbox: what's waiting for you, in the corner
 
-/** Every feature's questions and permission prompts, one queue in the bottom right: one open, the rest in a list. */
-const INBOX = { open: true, pick: null, at: "" };
+/** Every feature's questions and permission prompts, one queue in the bottom right: one at a time, ‹ › to the others. */
+const INBOX = { open: true, pick: null, at: "", drafts: new Map() }; // drafts: ask id -> where you are in its questions
 function inboxItems() {
   const r = R();
   if (!r) return [];
@@ -1856,6 +1873,7 @@ function renderInbox() {
   }
   if (!items.find((x) => x.key === INBOX.pick)) INBOX.pick = items[0]?.key || null;
   const cur = items.find((x) => x.key === INBOX.pick);
+  for (const id of INBOX.drafts.keys()) if (!items.some((x) => x.a.id === id)) INBOX.drafts.delete(id);
   // drawn again only when what's in it changes, so a half-typed answer survives
   const sig = JSON.stringify([items.map((x) => [x.key, x.f.name, x.f.agent_label]), INBOX.open, INBOX.pick]);
   if (box.dataset.sig === sig) return;
@@ -1869,20 +1887,17 @@ function renderInbox() {
     box.append(h("button.ib-pill", { onclick: toggleInbox, title: "Show what's waiting for you (i)" }, h("span.q", "?"), "Waiting for you", count));
     return;
   }
-  box.append(h("div.ib-head", h("span.q", "?"), h("span.grow", "Waiting for you"), count,
-    h("button.ghost.small.icon", { onclick: toggleInbox, title: "Tuck it away (i): it stays in the status bar" }, "–")));
-  if (items.length > 1) {
-    box.append(h("div.ib-list", items.map((x) => {
-      const q = x.a.kind === "question" ? String(x.a.questions?.[0]?.question || "a question") : `wants to ${x.a.what}`;
-      return h("div.ib-row" + (x.key === INBOX.pick ? ".on" : ""), { onclick: () => { INBOX.pick = x.key; renderInbox(); }, title: q },
-        h("span.who", x.f.name), h("span.what", q));
-    })));
-  }
+  const at = items.indexOf(cur);
+  const turn = (d) => () => { INBOX.pick = items[(at + d + items.length) % items.length].key; renderInbox(); };
   const f = cur.f;
   const where = G.view.kind === "feature" && G.view.wt === f.key;
+  box.append(h("div.ib-head", h("span.q", "?"),
+    h("span.grow", "Waiting for you"),
+    items.length > 1 ? h("span.pager", h("button.ghost.small.icon", { onclick: turn(-1), title: "The one before" }, "‹"), h("span", `${at + 1} / ${items.length}`), h("button.ghost.small.icon", { onclick: turn(1), title: "The next one" }, "›")) : null,
+    h("button.ghost.small.icon", { onclick: toggleInbox, title: "Tuck it away (i): it stays in the status bar" }, "–")));
   box.append(h("div.ib-body",
-    h("div.ib-from", h("span.faint", "in "), h("b", f.name),
-      where ? null : h("button.ghost.small", { onclick: () => go({ kind: "feature", wt: f.key }), title: "Open the feature: its output says what led here" }, "Open →")),
+    h("div.ib-from", h("span.faint", `${f.agent_label} in `), h("b", f.name),
+      where ? null : h("button.link", { onclick: () => go({ kind: "feature", wt: f.key }), title: "Open the feature: its output says what led here" }, "Open →")),
     askCard(f, cur.a)));
 }
 

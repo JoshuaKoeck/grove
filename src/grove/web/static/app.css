@@ -304,19 +304,30 @@ body.zen #zen-exit.show { display: inline-flex; }
 .defaults { font: 11px var(--mono); color: var(--faint); padding: 6px 2px 0; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .defaults:hover { color: var(--muted); }
 
-.ask { margin: 0 10px 10px; border: 1px solid var(--amber); background: var(--amber-bg); padding: 8px 10px; }
-.ask .h { font-weight: 700; display: flex; gap: 6px; align-items: baseline; }
-.ask .h .q { color: var(--amber); animation: blink 1s steps(1) infinite; }
-.ask .h .hd { color: var(--muted); font-weight: 400; font-size: 12px; }
-.ask pre { margin: 8px 0; padding: 6px 8px; background: var(--bg); white-space: pre-wrap; word-break: break-all; max-height: 180px; overflow: auto; border: 1px solid var(--line-hi); }
-.ask .question { margin: 6px 0 8px; }
-.ask .opts { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
-.ask .opt { display: flex; gap: 8px; align-items: flex-start; }
-.ask .opt button { flex: none; }
-.ask .opt button.on { background: var(--primary); border-color: var(--primary); color: var(--bg); }
-.ask .opt .d { color: var(--muted); font-size: 12px; padding-top: 4px; }
-.ask .btns { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.ask .ask-q { margin: 2px 0 10px; font-weight: 600; line-height: 1.45; }
+.ask pre { margin: 0 0 10px; padding: 6px 8px; background: var(--panel); white-space: pre-wrap; word-break: break-all; max-height: 180px; overflow: auto; border: 1px solid var(--line-hi); }
+.ask .opts { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.ask button.opt { display: flex; align-items: flex-start; gap: 10px; width: 100%; height: auto; padding: 7px 10px; text-align: left; white-space: normal; background: var(--bg); border: 1px solid var(--border); font-weight: 400; }
+.ask button.opt:hover:not(:disabled) { border-color: var(--amber); background: var(--amber-bg); color: var(--fg); }
+.ask button.opt.on { border-color: var(--primary); }
+.ask .opt .mark { color: var(--muted); flex: none; }
+.ask .opt.on .mark { color: var(--primary); }
+.ask .opt .l { display: block; font-weight: 600; }
+.ask .opt .l, .ask .opt .d { line-height: 1.4; }
+.ask .opt .d { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.ask .btns.wide input { flex: 1 0 100%; }
+.ask .btns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; min-height: 26px; }
+.ask .btns.wide { flex: 1 0 100%; }
 .ask input { flex: 1; min-width: 160px; height: 26px; }
+.ask .steps { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; flex-wrap: wrap; }
+.ask .step { height: 22px; padding: 0 8px; font-size: 11.5px; background: none; border: 1px solid var(--line-hi); color: var(--muted); }
+.ask .step.done { color: var(--green); border-color: transparent; }
+.ask .step.on { color: var(--fg); border-color: var(--amber); }
+.ask .step:disabled { opacity: .45; cursor: default; }
+.ask .step:hover:not(:disabled) { background: var(--panel); color: var(--fg); border-color: var(--amber); }
+.ask .steps .of { margin-left: auto; font-size: 11px; color: var(--faint); }
+button.link { background: none; border: 0; padding: 0; height: auto; color: var(--muted); font-size: 12px; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+button.link:hover { color: var(--fg); background: none; }
 
 .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
 /* tabs: tmux's window list, 1:output 2:changes …, the open one in reverse video */
@@ -512,17 +523,11 @@ body.zen .changes-view.full { top: 0; }
 #inbox .n { background: var(--amber); color: var(--bg); font: 700 11px/16px var(--mono); padding: 0 6px; }
 .ib-pill { display: inline-flex; align-items: center; gap: 8px; border-color: var(--amber); background: var(--amber-bg); box-shadow: 6px 6px 0 rgba(0, 0, 0, .45); }
 .ib-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px; background: var(--amber-bg); border-bottom: 1px solid var(--amber); font-weight: 700; }
-.ib-list { flex: none; max-height: 132px; overflow: auto; border-bottom: 1px solid var(--line-hi); }
-.ib-row { display: flex; gap: 8px; padding: 4px 10px; cursor: pointer; font-size: 12px; border-left: 2px solid transparent; }
-.ib-row:hover { background: var(--panel); }
-.ib-row.on { border-left-color: var(--amber); background: var(--panel); }
-.ib-row .who { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.ib-row .what { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ib-body { min-height: 0; overflow: auto; padding: 8px 10px 10px; }
 .ib-from { display: flex; align-items: center; gap: 4px; font-size: 12px; margin-bottom: 6px; }
 .ib-from button { margin-left: auto; }
+.ib-head .pager { display: inline-flex; align-items: center; gap: 2px; font: 11.5px var(--mono); color: var(--muted); font-weight: 400; }
 #inbox .ask { margin: 0; border: 0; background: none; padding: 0; }
-#inbox .ask .btns + .h { margin-top: 14px; padding-top: 10px; border-top: 1px dashed var(--line-hi); }
 
 .toast { position: relative; overflow: hidden; background: var(--bg); border: 1px solid var(--border-hi); border-left: 3px solid var(--primary); padding: 8px 10px 10px; display: flex; gap: 10px; align-items: flex-start; animation: draw .14s steps(3) both; box-shadow: 6px 6px 0 rgba(0, 0, 0, .45); --c: var(--primary); }
 .toast.warn { border-left-color: var(--amber); --c: var(--amber); } .toast.error { border-left-color: var(--red); --c: var(--red); } .toast.ok { border-left-color: var(--green); --c: var(--green); }
