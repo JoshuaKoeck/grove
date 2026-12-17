@@ -199,6 +199,7 @@ body.resizing iframe, body.resizing .xterm { pointer-events: none; }  /* the pre
 .item.new:hover { color: var(--fg); }
 .ad { margin: 8px; padding: 10px; border: 1px dashed var(--border-hi); background: var(--bg); }
 .ad h4 { margin: 0 0 4px; font-size: 12px; display: flex; align-items: center; gap: 6px; }
+.ad h4 .mark { color: var(--green); flex: none; }
 .ad p { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
 .side-foot { border-top: 1px solid var(--border); padding: 6px 8px; display: flex; gap: 4px; }
 

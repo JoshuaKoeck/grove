@@ -71,6 +71,19 @@ def test_the_key_and_the_page(app):
         assert c.request("GET", path)[0] == 200, path
     assert c.request("GET", "/static/../server.py")[0] == 404
 
+    # installing grove as an app: the manifest and icons without the key (browsers may fetch them without
+    # cookies), and the key in where the app starts only for whoever has it
+    status, hdrs, body = anon.request("GET", "/static/manifest.webmanifest")
+    assert status == 200 and hdrs["content-type"] == ["application/manifest+json"]
+    m = json.loads(body)
+    assert m["start_url"] == "/" and m["display"] == "standalone" and app.key not in body.decode()
+    assert {i["sizes"] for i in m["icons"]} >= {"192x192", "512x512"}
+    for icon in ("icon-192.png", "icon-512.png", "icon-180.png"):
+        status, hdrs, body = anon.request("GET", f"/static/{icon}")
+        assert status == 200 and body.startswith(b"\x89PNG") and hdrs["content-type"] == ["image/png"], icon
+    assert anon.request("GET", "/static/app.js")[0] == 403  # the rest still needs the key
+    assert json.loads(c.request("GET", "/static/manifest.webmanifest")[2])["start_url"] == f"/?k={app.key}"
+
     info = server.read_info()
     assert info["key"] == app.key and info["port"] == app.port and info["preview_port"] == app.preview.port
     assert server.running()["pid"] == os.getpid()

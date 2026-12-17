@@ -345,7 +345,7 @@ function renderSide() {
   }
   const scroll = side.firstChild, foot = side.lastChild;
   const v = G.view;
-  const sig = JSON.stringify([v, r && [r.features.map((f) => [f.key, f.name, f.branch, f.running, f.asks.length, f.failed, f.waiting, f.done, f.total, f.pinned, f.interrupted, f.terms]), r.chats], st.terms.map((t) => [t.id, t.alive, t.label, t.kind]), st.alf_ad, st.repos.length]);
+  const sig = JSON.stringify([v, r && [r.features.map((f) => [f.key, f.name, f.branch, f.running, f.asks.length, f.failed, f.waiting, f.done, f.total, f.pinned, f.interrupted, f.terms]), r.chats], st.terms.map((t) => [t.id, t.alive, t.label, t.kind]), st.alf_ad, st.repos.length, appCard.sig()]);
   if (scroll.dataset.sig === sig) return;
   scroll.dataset.sig = sig;
   scroll.textContent = "";
@@ -393,6 +393,7 @@ function renderSide() {
     }
     scroll.append(sec);
   }
+  if (appCard.show()) scroll.append(appCard.el());
   if (st.alf_ad) {
     scroll.append(h("div.ad",
       h("h4", { html: `${ALF} grove, always on` }),
@@ -1932,7 +1933,8 @@ function helpDialog() {
       k(["o"], "Open the agent here"), k(["m"], "Next model for this feature (default, opus, sonnet…)"), k(["t"], "A shell here"), k(["1", "–", "4"], "Output, Changes, Preview, Files"), k(["[", "]"], "Previous / next feature"), k(["Delete"], "Remove this feature…"), k(["v"], "Overview"), k(["s"], "Settings"),
       k(["f"], "Full screen: no top bar, the sidebar stays (b hides it; Esc leaves)"), k([MOD, "Shift", "F"], "Full screen, also from a terminal"), k(["b"], "Show or hide the sidebar"),
       k(["Shift", "Enter"], "In a terminal: a new line (Claude Code, Codex)"), k([MOD, "+ / −"], "In a terminal: bigger / smaller text")),
-  ], buttons: [{ label: "Got it", cls: "primary" }] });
+  ], buttons: [appCard.installed() ? null : { left: h("button.small.ghost", { onclick: () => { appCard.again(); appCard.install(); }, title: "Its own window and icon, apart from the browser's tabs" }, "Install grove as an app") },
+    { label: "Got it", cls: "primary" }].filter(Boolean) });
 }
 
 function agentPicker() {
@@ -2080,6 +2082,59 @@ function renderStatus() {
 }
 const clock = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 setInterval(() => { const c = $("#status .clock"); if (c) c.textContent = clock(); }, 10000);
+
+// ================================================================ grove as an app
+
+/** "Install grove as an app": its own window and icon, out of the browser's tabs. Chrome and Edge
+ * install it with a button here (their beforeinstallprompt); the others from their own menus,
+ * which the card names. Gone once grove runs as an app, or when hidden (in this browser). */
+const appCard = (() => {
+  let prompt = null;
+  const standalone = () => ["standalone", "window-controls-overlay", "minimal-ui"].some((m) => matchMedia(`(display-mode: ${m})`).matches) || navigator.standalone === true;
+  const hidden = () => localStorage.getItem("grove.app.hide") === "1";
+  const redraw = () => { $("#side .scroll") && ($("#side .scroll").dataset.sig = ""); if (G.st) renderSide(); };
+  addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); prompt = e; redraw(); });
+  addEventListener("appinstalled", () => { prompt = null; toast("grove is installed as an app: open it from your apps, Dock or taskbar."); redraw(); });
+  matchMedia("(display-mode: standalone)").addEventListener?.("change", redraw);
+
+  /** Where this browser installs a site as an app, when it has no button for the page to press. */
+  function how() {
+    const ua = navigator.userAgent;
+    const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    const firefox = /Firefox\//.test(ua), edge = /Edg\//.test(ua), chromium = /Chrome\//.test(ua) || edge;
+    if (!isSecureContext && !ios) return "Browsers install apps only from an https link or localhost: open grove with one of those.";
+    if (ios) return "In Safari: the Share button, then Add to Home Screen.";
+    if (firefox) return /Android/.test(ua) ? "In Firefox's ⋮ menu: Add app to Home screen."
+      : /Windows/.test(ua) ? "Firefox: the web apps button in the address bar (on Windows)."
+      : "Firefox installs web apps only on Windows so far: Chrome, Edge or Safari can, on this computer.";
+    if (edge) return "In Edge: ⋯ → Apps → Install this site as an app.";
+    if (chromium) return "In Chrome: the install icon at the right of the address bar, or ⋮ → Cast, save and share → Install page as app.";
+    if (/Safari\//.test(ua) && /Macintosh/.test(ua)) return "In Safari: File → Add to Dock.";
+    return "Your browser's menu installs it, if it can (often “Install app” or “Add to Home Screen”).";
+  }
+  async function install() {
+    if (!prompt) return;
+    const p = prompt;
+    prompt = null;
+    await p.prompt();
+    const choice = await p.userChoice.catch(() => null);
+    if (choice?.outcome !== "accepted") redraw();
+  }
+  return {
+    show: () => !standalone() && !hidden(),
+    sig: () => [!!prompt, standalone(), hidden()].join(),
+    how,
+    el: () => h("div.ad",
+      h("h4", { html: `<svg class="mark" width="14" height="14"><use href="#logo"/></svg> grove as an app` }),
+      h("p", "Its own window and icon in your Dock or taskbar, apart from your browser's tabs." + (prompt ? "" : " " + how())),
+      h("div.row", prompt ? h("button.small.primary", { onclick: install }, "Install") : null,
+        h("button.small.ghost", { onclick: () => { localStorage.setItem("grove.app.hide", "1"); redraw(); toast("Hidden in this browser. Help (?) has it again."); } }, "Hide"))),
+    again() { localStorage.removeItem("grove.app.hide"); redraw(); },
+    installed: standalone,
+    install: () => (prompt ? install() : toast(how())),
+    can: () => !!prompt,
+  };
+})();
 
 // ================================================================ full screen, the sidebar
 

@@ -47,7 +47,9 @@ def _key_given(value: str) -> str:
         return (parse_qs(urlsplit(value.strip()).query).get("k") or [""])[0]
     return value.strip()
 TRIES = 20
-STATIC = {"app.js": "application/javascript", "app.css": "text/css", "favicon.svg": "image/svg+xml"}
+STATIC = {"app.js": "application/javascript", "app.css": "text/css", "favicon.svg": "image/svg+xml", "manifest.webmanifest": "application/manifest+json"}
+# what a browser fetches to install grove as an app, maybe without the key's cookie: nothing private
+PUBLIC = {"manifest.webmanifest", "favicon.svg", "icon-180.png", "icon-192.png", "icon-512.png"}
 
 
 # ---------------------------------------------------------------- where it is
@@ -272,7 +274,21 @@ class _Handler(BaseHTTPRequestHandler):
             return
         cookies = _cookies(self.headers.get("Cookie", ""))
         # grove_key: what groves before grove_key_<port> set; still good when it holds this grove's key
-        if not any(secrets.compare_digest(cookies.get(name, ""), self.app.key) for name in (key_cookie(self.app.port), KEY_COOKIE)):
+        keyed = any(secrets.compare_digest(cookies.get(name, ""), self.app.key) for name in (key_cookie(self.app.port), KEY_COOKIE))
+        if u.path.startswith("/static/") and u.path[8:] in PUBLIC:
+            name = u.path[8:]
+            body = _asset(name)
+            if body is None:
+                return self._send(404, "text/plain", b"not found")
+            if name == "manifest.webmanifest" and keyed:
+                # installed as an app, grove opens with its link: an iPhone's or iPad's home-screen app
+                # keeps its own cookies, so without the key it would only show "Open grove with its link"
+                m = json.loads(body)
+                m["start_url"] = f"/?k={self.app.key}"
+                body = json.dumps(m).encode()
+            return self._send(200, STATIC.get(name) or mimetypes.guess_type(name)[0] or "application/octet-stream", body,
+                              cache="no-store" if name == "manifest.webmanifest" else "no-cache")
+        if not keyed:
             wrong = given and u.path == "/"
             return self._send(403, "text/html; charset=utf-8", preview._message(
                 "Open grove with its link",
