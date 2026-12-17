@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import time
 from pathlib import Path
 
@@ -91,6 +92,63 @@ def holds_end_tasks(repo: git.Repo, settings: Settings) -> bool:
         return any(d.enabled and d.when == "at_end" for d in load_default_tasks(repo.state_root))
     except Exception:
         return False
+
+
+def base_tip(repo: git.Repo, base: str) -> str:
+    """The base branch's latest commit: the remote's (origin/<base>) when there is one, else the local branch's."""
+    for ref in (f"refs/remotes/origin/{base}", f"refs/heads/{base}"):
+        try:
+            return git.git("rev-parse", "-q", "--verify", f"{ref}^{{commit}}", cwd=repo.root).strip()
+        except git.GitError:
+            continue
+    return ""
+
+
+def bring_in_base(repo: git.Repo, settings: Settings, fetch: bool = True) -> list[str]:
+    """When a feature's base branch has moved on (another feature merged into main, say): its
+    "When its base branch moves on" tasks go into its queue, once for each new commit there.
+    Returns the features they went to."""
+    defaults = [d for d in load_default_tasks(repo.state_root) if d.enabled and d.when == "base_moved"]
+    if not defaults:
+        return []
+    if fetch:
+        try:
+            if git.git("remote", cwd=repo.root).split():
+                git.git("fetch", "-q", "--prune", "origin", cwd=repo.root, timeout=90)
+        except (git.GitError, subprocess.TimeoutExpired):
+            pass  # offline: what's known here
+    store = Store(repo.state_root)
+    queued = []
+    for wt in git.list_worktrees(repo):
+        if wt.is_main or not wt.branch:
+            continue
+        st = store.load(wt.path)
+        if not st.base or st.base in ("HEAD", wt.branch):
+            continue
+        tip = base_tip(repo, st.base)
+        if not tip or tip == st.base_seen:
+            continue
+        behind = not is_ancestor(repo, tip, f"refs/heads/{wt.branch}")
+        added = False
+        with store.edit(wt.path) as s:
+            s.base_seen = tip
+            # one at a time: a later commit on the base comes in with the one that's queued (or stuck)
+            waiting = any(t.group == "base_moved" and (t.status in (PENDING, RUNNING) or (t.status == FAILED and s.paused))
+                          for t in s.tasks)
+            if behind and not waiting:
+                s.tasks.extend(runner.from_default(d) for d in defaults)
+                added = True
+            paused = s.paused
+        if added:
+            queued.append(st.title or wt.name)
+            if settings.autostart and not paused:
+                runner.spawn(repo, wt.path)
+    return queued
+
+
+def is_ancestor(repo: git.Repo, commit: str, ref: str) -> bool:
+    """Is commit in ref's history already?"""
+    return subprocess.run(["git", "merge-base", "--is-ancestor", commit, ref], cwd=repo.root, capture_output=True).returncode == 0
 
 
 def done_adding(repo: git.Repo, wt_path: Path) -> None:

@@ -624,6 +624,7 @@ function featureView(wt) {
     const parts = [];
     if (r.after_each.length) parts.push("after each prompt: " + r.after_each.join(", "));
     if (r.at_end.length) parts.push("when done: " + r.at_end.join(" → "));
+    if (r.base_moved?.length) parts.push("when main moves on: " + r.base_moved.join(", "));
     defaults.textContent = (parts.join("  ·  ") || "no default tasks") + "  (edit)";
   }
 
@@ -668,7 +669,7 @@ function outputTarget(f, state) {
 }
 
 const STATUS = { pending: "·", done: "✓", failed: "✗", skipped: "–" };
-const GROUPS = { on_create: "on create", before_each: "before", after_each: "after", at_end: "at end", fix: "fix" };
+const GROUPS = { on_create: "on create", before_each: "before", after_each: "after", at_end: "at end", base_moved: "base moved", fix: "fix" };
 
 function taskRow(f, t, on, pick) {
   const st = h("span.st." + t.status, t.status === "running" ? (f.alive ? spinner() : "⚠") : STATUS[t.status] || "·");

@@ -109,6 +109,7 @@ class WtState:
     access: str = ""  # "" = the default_access setting
     model: str = ""  # "" = the agent's own default
     hold: bool = False  # end tasks wait for "Done adding"
+    base_seen: str = ""  # the base branch's commit grove last checked this feature against
     asks: list[dict] = field(default_factory=list)  # the agent's open questions and permission prompts
     allow: list[dict] = field(default_factory=list)  # "always allow" answers, for this worktree
     tasks: list[Task] = field(default_factory=list)

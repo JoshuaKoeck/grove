@@ -18,6 +18,9 @@ FAKE_AGENT = textwrap.dedent(
     print(f"agent ({mode}) working on: {prompt.splitlines()[0]}")
     if "failed with exit code" in prompt and pathlib.Path(".can_fix").exists():
         pathlib.Path("fixed.txt").write_text("ok")
+    if "failed with exit code" in prompt and pathlib.Path(".fix.sh").exists():
+        import subprocess
+        subprocess.run(["sh", ".fix.sh"], check=True)  # what a test has the agent do to fix it
     if "AGENT_FAIL" in prompt:
         sys.exit(2)
     """

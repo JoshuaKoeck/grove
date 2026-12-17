@@ -11,6 +11,8 @@ Usage:
   grove done [-w WORKTREE]          that's all the tasks: run the end tasks once the queue is empty
   grove ls                          list worktrees and their queues
   grove ci-wait                     wait for GitHub Actions on HEAD (used as a task)
+  grove bring-in-base [BRANCH]      merge the base branch (or BRANCH) into this one; conflicts are for
+                                    the agent to resolve (used as a task, when the base moves on)
   grove config                      show where the config files are
   grove update [--check]            install the newest grove (--check: only look)
 """
@@ -123,6 +125,10 @@ def main(argv: list[str] | None = None) -> int:
         from . import ci
 
         return ci.main(argv[1:])
+    if cmd == "bring-in-base":
+        from . import basemerge
+
+        return basemerge.main(argv[1:])
     if cmd == "_computer":
         from . import computer
 
@@ -165,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
 def cmd_start(argv: list[str]) -> int:
     """grove [PATH]: the repository added, and the server started (or the running one's link)."""
     from . import git
-    from .config import ensure_user_files
+    from .config import ensure_user_files, offer_new_tasks
     from .web import api, server
 
     ap = argparse.ArgumentParser(prog="grove", description="grove, in your browser")
@@ -175,6 +181,7 @@ def cmd_start(argv: list[str]) -> int:
     ap.add_argument("--no-open", action="store_true", help="don't open a browser")
     a = ap.parse_args(argv)
     ensure_user_files()
+    offer_new_tasks()  # built-in tasks newer than your tasks.toml, once
     try:
         repo = git.find_repo(a.path or ".")
         api.register(repo.root)

@@ -14,12 +14,13 @@ from pathlib import Path
 
 import tomli_w
 
-WHEN_CHOICES = ("on_create", "before_each", "after_each", "at_end")
+WHEN_CHOICES = ("on_create", "before_each", "after_each", "at_end", "base_moved")
 WHEN_LABELS = {
     "on_create": "When a feature is made",
     "before_each": "Before each prompt",
     "after_each": "After each prompt",
     "at_end": "When the queue is done",
+    "base_moved": "When its base branch moves on",  # another feature merged into main, say: grove looks every few minutes
 }
 KIND_CHOICES = ("prompt", "shell")
 ON_FAIL_CHOICES = ("stop", "continue", "fix")
@@ -172,6 +173,14 @@ BUILTIN_TASKS = [
         ),
     ),
     DefaultTask(
+        name="Bring in the base branch",
+        when="base_moved",
+        kind="shell",
+        run="grove bring-in-base",  # conflicts: the agent resolves them (fix), and it runs again
+        on_fail="fix",
+        max_fixes=3,
+    ),
+    DefaultTask(
         name="Watch CI",
         when="at_end",
         kind="shell",
@@ -280,6 +289,40 @@ def ensure_user_files() -> None:
     tasks = d / "tasks.toml"
     if not tasks.exists():
         write_tasks(tasks, BUILTIN_TASKS)
+        _offered(set(OFFER_ONCE))
+
+
+# Built-in tasks that came after tasks.toml was written: added to it once (deleting one keeps it gone).
+OFFER_ONCE = ("Bring in the base branch",)
+
+
+def _offered(add: set[str] | None = None) -> set[str]:
+    f = config_dir() / "tasks-offered.txt"
+    try:
+        done = {x.strip() for x in f.read_text(encoding="utf-8").splitlines() if x.strip()}
+    except OSError:
+        done = set()
+    if add and not add <= done:
+        done |= add
+        f.write_text("".join(n + "\n" for n in sorted(done)), encoding="utf-8")
+    return done
+
+
+def offer_new_tasks() -> None:
+    """Add the built-in tasks tasks.toml hasn't seen yet, once (as grove starts)."""
+    new = [n for n in OFFER_ONCE if n not in _offered()]
+    if not new:
+        return
+    path = global_tasks_path()
+    try:
+        have = read_tasks(path, "global")
+    except ConfigError:
+        return  # a broken file: Settings says so; don't write over it
+    names = {t.name for t in have}
+    add = [t for t in BUILTIN_TASKS if t.name in new and t.name not in names]
+    if add:
+        write_tasks(path, have + add)
+    _offered(set(new))
 
 
 def load_settings(user_config: bool = True) -> Settings:
@@ -374,7 +417,7 @@ def write_tasks(path: Path, tasks: list[DefaultTask]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     header = (
         "# Default tasks grove adds to every feature's queue. Edit them in grove's Settings\n"
-        "# or by hand. when: on_create | before_each | after_each | at_end\n"
+        "# or by hand. when: on_create | before_each | after_each | at_end | base_moved\n"
         "# kind: prompt (sent to the agent) | shell (run in the worktree)\n"
         "# on_fail: stop | continue | fix (agent fixes it, then the end tasks run again)\n\n"
     )

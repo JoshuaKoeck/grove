@@ -314,6 +314,7 @@ class Grove:
             ],
             "after_each": [d.name for d in defaults if d.when == "after_each"],
             "at_end": [d.name for d in defaults if d.when == "at_end"],
+            "base_moved": [d.name for d in defaults if d.when == "base_moved"],
             "suggestions": recommend.pending_count(c.repo),
             "asking": self._asking_json(asking) if asking else None,
         }
@@ -447,6 +448,26 @@ class Grove:
             sig = new
             n += 1
             time.sleep(1.0)
+
+    BASE_EVERY = 180  # seconds between looks at the features' base branches
+
+    def watch_bases(self) -> None:
+        """Every few minutes: has a feature's base branch moved on (another feature merged)? Then its
+        "When its base branch moves on" tasks (Bring in the base branch) go into its queue."""
+        time.sleep(20)
+        while not self.closing:
+            for c in list(self.ctxs.values()):
+                try:
+                    names = actions.bring_in_base(c.repo, self.settings())
+                except Exception:
+                    continue
+                if names:
+                    self.notice(f"{c.repo.name}: the base branch moved on. Bringing it into {', '.join(names)}.")
+                    self.bump()
+            for _ in range(self.BASE_EVERY):
+                if self.closing:
+                    return
+                time.sleep(1)
 
     def check_updates(self) -> None:
         """Now and then: is there a newer grove?"""

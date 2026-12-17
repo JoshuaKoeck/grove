@@ -138,6 +138,7 @@ class Server:
         self._links()
         threading.Thread(target=self.grove.watch, daemon=True).start()
         threading.Thread(target=self.grove.check_updates, daemon=True).start()
+        threading.Thread(target=self.grove.watch_bases, daemon=True).start()
         if preview.on_alf():
             threading.Thread(target=self.share, daemon=True).start()
 

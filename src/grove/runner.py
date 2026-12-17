@@ -152,6 +152,10 @@ def record_result(st: WtState, task_id: str, code: int, output_tail: str, settin
             )
             fix = new_task("prompt", prompt, group="fix", title=f"Fix: {t.title}", parent=t.id)
             st.tasks.insert(st.index(t.id) + 1, fix)
+            if t.group == "base_moved":
+                # bringing in the base branch again once it's fixed: it concludes the merge, or finds it done
+                again = new_task(t.kind, t.text, group=t.group, title=t.title, on_fail=t.on_fail, max_fixes=t.max_fixes)
+                st.tasks.insert(st.index(fix.id) + 1, again)
             if t.group == "at_end":
                 # the end tasks run again (from the top) once the fix is done
                 for other in st.tasks:

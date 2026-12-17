@@ -523,3 +523,109 @@ def test_a_prompt_claude_finished_is_done_even_if_it_was_ended_after(env):
     runner.run(repo.root, path)
     st = store.load(path)
     assert st.task(broke.id).status == "failed" and st.paused  # an error it reported still fails
+
+
+# ---------------------------------------------------------------- the base branch moves on
+
+
+def base_moved_tasks(env):
+    bring = next(t for t in config.BUILTIN_TASKS if t.when == "base_moved")
+    env.tasks(
+        f"""
+        [[task]]
+        name = "commit"
+        when = "after_each"
+        kind = "shell"
+        run = "git add -A && git commit -qm fix || true"
+        [[task]]
+        name = "{bring.name}"
+        when = "base_moved"
+        kind = "shell"
+        run = '''{bring.run}'''
+        on_fail = "fix"
+        max_fixes = 2
+        """
+    )
+    return bring.name
+
+
+def commit(where, name, text, msg):
+    (Path(where) / name).write_text(text)
+    subprocess.run(["git", "add", name], cwd=where, check=True)
+    subprocess.run(["git", "commit", "-qm", msg], cwd=where, check=True)
+
+
+def head(where, ref="HEAD"):
+    return subprocess.run(["git", "rev-parse", ref], cwd=where, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def test_another_merge_into_main_comes_into_the_feature(env):
+    name = base_moved_tasks(env)
+    repo, settings, path, store = setup(env, "search")
+    commit(path, "search.txt", "search\n", "search")
+    assert actions.bring_in_base(repo, settings, fetch=False) == []  # main hasn't moved: nothing to do
+
+    commit(env.root, "login.txt", "login\n", "the login feature, merged")
+    assert actions.bring_in_base(repo, settings, fetch=False) == ["search"]
+    assert actions.bring_in_base(repo, settings, fetch=False) == []  # once for each new commit on main
+    runner.run(repo.root, path)
+    assert statuses(store, path) == [(name, "done")]
+    assert actions.is_ancestor(repo, head(env.root), "refs/heads/search")
+    assert (path / "login.txt").exists() and (path / "search.txt").exists()
+
+    # a feature that has main's commits already gets nothing
+    other = actions.create_worktree(repo, settings, "fresh", base="main", agent="fake")
+    commit(env.root, "more.txt", "more\n", "more on main")
+    subprocess.run(["git", "merge", "-q", "main"], cwd=other, check=True)
+    assert actions.bring_in_base(repo, settings, fetch=False) == ["search"]
+
+
+def test_merge_conflicts_go_to_the_agent(env):
+    name = base_moved_tasks(env)
+    commit(env.root, "page.txt", "start\n", "a page")
+    repo, settings, path, store = setup(env, "redesign")
+    commit(path, "page.txt", "redesigned\n", "redesign")
+    commit(env.root, "page.txt", "fixed on main\n", "a fix on main")
+    # the agent, as far as this test goes: keeps both sides and marks the file resolved
+    (path / ".fix.sh").write_text("printf 'redesigned, with the fix\\n' > page.txt && git add page.txt\n")
+
+    assert actions.bring_in_base(repo, settings, fetch=False) == ["redesign"]
+    runner.run(repo.root, path)
+    st = store.load(path)
+    assert [(t.title, t.status) for t in st.tasks] == [
+        (name, "failed"),
+        (f"Fix: {name}", "done"),
+        ("commit", "done"),  # concludes the merge
+        (name, "done"),  # and bringing it in again finds it done
+    ]
+    assert "Merge conflicts with main" in st.tasks[1].text and "page.txt" in st.tasks[1].text
+    assert (path / "page.txt").read_text() == "redesigned, with the fix\n"
+    assert actions.is_ancestor(repo, head(env.root), "refs/heads/redesign")
+    assert not st.paused
+
+
+def test_a_new_builtin_task_is_offered_once(env):
+    env.tasks(
+        """
+        [[task]]
+        name = "mine"
+        when = "at_end"
+        kind = "shell"
+        run = "echo mine"
+        """
+    )
+    config.ensure_user_files()
+    config.offer_new_tasks()
+    names = [t.name for t in config.load_default_tasks(None)]
+    assert names == ["mine", "Bring in the base branch"]
+    env.tasks(  # you delete it: it stays gone
+        """
+        [[task]]
+        name = "mine"
+        when = "at_end"
+        kind = "shell"
+        run = "echo mine"
+        """
+    )
+    config.offer_new_tasks()
+    assert [t.name for t in config.load_default_tasks(None)] == ["mine"]
