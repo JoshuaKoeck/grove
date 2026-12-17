@@ -116,7 +116,14 @@ def test_without_wait_for_done_end_tasks_run_straight_away(env):
     assert statuses(store, path) == [("build it", "done"), ("push", "done")]
 
 
+def stop_on_failure(env):
+    """keep_going = false: a failure stops the queue (as grove did before it kept going by default)."""
+    cfg = env.config / "config.toml"
+    cfg.write_text("keep_going = false\n" + cfg.read_text())  # at the top: below, it would be [agents.fake]'s
+
+
 def test_failure_stops_queue(env):
+    stop_on_failure(env)
     repo, settings, path, store = setup(env)
     actions.add_task(repo, settings, path, "shell", "exit 3", start=False)
     actions.add_task(repo, settings, path, "prompt", "never runs", start=False)
@@ -183,6 +190,7 @@ def test_fix_gives_up_after_max(env):
         max_fixes = 2
         """
     )
+    stop_on_failure(env)
     repo, settings, path, store = setup(env)
     actions.add_task(repo, settings, path, "prompt", "build it", start=False)
     done_adding(store, path)
@@ -522,7 +530,40 @@ def test_a_prompt_claude_finished_is_done_even_if_it_was_ended_after(env):
     broke = actions.add_task(repo, settings, path, "prompt", "AGENT_ERROR please", start=False)
     runner.run(repo.root, path)
     st = store.load(path)
-    assert st.task(broke.id).status == "failed" and st.paused  # an error it reported still fails
+    assert st.task(broke.id).status == "failed" and "went on" in st.task(broke.id).note  # an error it reported still fails
+
+
+def test_the_queue_keeps_going_after_a_failure(env):
+    """By default a failure doesn't stop the queue: you come back to all it could do, the failures marked."""
+    repo, settings, path, store = setup(env)
+    actions.add_task(repo, settings, path, "shell", "exit 3", start=False)
+    actions.add_task(repo, settings, path, "prompt", "the next job", start=False)
+    actions.add_task(repo, settings, path, "shell", "echo fine", start=False)
+    runner.run(repo.root, path)
+    st = store.load(path)
+    assert [t.status for t in st.tasks] == ["failed", "done", "done"]
+    assert "went on with the next task" in st.tasks[0].note and not st.paused and st.fails_in_row == 0
+
+
+def test_three_failures_in_a_row_pause_it(env):
+    """Then something's wrong for every task (the agent signed out, offline): it doesn't run through them all."""
+    repo, settings, path, store = setup(env)
+    for i in range(5):
+        actions.add_task(repo, settings, path, "shell", f"exit {i + 1}", start=False)
+    runner.run(repo.root, path)
+    st = store.load(path)
+    assert [t.status for t in st.tasks] == ["failed", "failed", "failed", "pending", "pending"]
+    assert st.paused and "3 failures in a row" in st.tasks[2].note
+
+
+def test_a_queue_that_went_on_still_shows_its_failure(env, monkeypatch):
+    from grove.web import api
+
+    repo, settings, path, store = setup(env)
+    actions.add_task(repo, settings, path, "shell", "exit 3", start=False)
+    actions.add_task(repo, settings, path, "shell", "echo fine", start=False)
+    runner.run(repo.root, path)
+    assert [t.title for t in api.unresolved_failures(store.load(path))] == ["exit 3"]
 
 
 # ---------------------------------------------------------------- the base branch moves on

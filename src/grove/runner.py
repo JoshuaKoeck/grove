@@ -25,6 +25,9 @@ DEFAULT_FIX_PROMPT = (
 )
 
 
+KEEP_GOING_UNTIL = 3  # failures in a row that pause a queue that keeps going
+
+
 # ---------------------------------------------------------------- control API (used by TUI/CLI)
 
 
@@ -109,7 +112,8 @@ def prepare_next(st: WtState, defaults: list[DefaultTask]) -> Task | None:
 
 
 def record_result(st: WtState, task_id: str, code: int, output_tail: str, settings: Settings) -> str:
-    """Update state after a task ends. Returns "ok", "stopped", "continue" or "halt"."""
+    """Update state after a task ends. Returns "ok", "stopped", "continue", "went_on" (it failed, the
+    queue keeps going) or "halt"."""
     st.asks = [a for a in st.asks if a.get("task") != task_id]  # nobody's waiting for those answers now
     t = st.task(task_id)
     if t is None:  # removed while it ran
@@ -128,6 +132,7 @@ def record_result(st: WtState, task_id: str, code: int, output_tail: str, settin
         # it finished on its own just as Stop was pressed: keep the result; paused ends the run
     if code == 0:
         t.status = DONE
+        st.fails_in_row = 0
         if t.kind == "prompt":
             st.session = True
         if t.group in ("user", "fix"):
@@ -165,6 +170,12 @@ def record_result(st: WtState, task_id: str, code: int, output_tail: str, settin
             t.note = f"asking the agent to fix it ({used + 1}/{t.max_fixes})"
             return "continue"
         t.note = f"still failing after {t.max_fixes} fixes"
+    st.fails_in_row += 1
+    if settings.keep_going and st.fails_in_row < KEEP_GOING_UNTIL:
+        t.note = (t.note + ": went on with the next task") if t.note else "failed: went on with the next task"
+        return "went_on"
+    if settings.keep_going:
+        t.note = f"{KEEP_GOING_UNTIL} failures in a row: paused (something may be wrong for every task)"
     st.paused = True
     st.last_event = "failed"
     return "halt"
@@ -372,6 +383,7 @@ def run(repo_root: Path, wt_path: Path) -> int:
         ran = 0
         outcome = "idle"
         failed_title = ""
+        went_on: list[str] = []  # tasks that failed and the queue went on after
         while True:
             settings = load_settings()
             defaults = load_default_tasks(repo.state_root)
@@ -407,9 +419,13 @@ def run(repo_root: Path, wt_path: Path) -> int:
                 outcome = "failed"
                 failed_title = task.title
                 break
+            if result == "went_on":
+                went_on.append(task.title)
         if settings.notify and ran:
             name = wt_path.name
-            if outcome == "idle":
+            if outcome == "idle" and went_on:
+                compat.notify("grove", f"{name}: queue finished, {len(went_on)} failed: " + ", ".join(f"“{t}”" for t in went_on[:3]))
+            elif outcome == "idle":
                 compat.notify("grove", f"✓ {name}: queue finished")
             elif outcome == "waiting":
                 compat.notify("grove", f"✓ {name}: tasks done. Done adding runs the end tasks")

@@ -22,6 +22,12 @@ autostart = true
 # false = they run as soon as the queue runs out.
 wait_for_done = true
 
+# When a task fails (and the agent couldn't fix it), the queue goes on with the next one: you come
+# back to everything it could do, and the failed ones marked. It pauses only after 3 failures in a
+# row (then something's wrong for every task: the agent signed out, offline...).
+# false = a failure stops the queue (unless the task says "Keep going").
+keep_going = true
+
 # How much a new feature's agent may do on its own (each feature can change it):
 #   "ask"  - "Ask first": Claude Code edits files in the feature's folder; anything else it asks
 #            you about in grove. Codex keeps to that folder (what it can't do there fails).

@@ -27,7 +27,7 @@ from urllib.parse import quote
 
 from .. import actions, alf, approvals, chats, compat, computer, config, git, recommend, runner, tools, update
 from ..config import ACCESS, DefaultTask, load_default_tasks, load_settings
-from ..store import FAILED, PENDING, RUNNING, Store, image_name, key_for
+from ..store import DONE, FAILED, PENDING, RUNNING, Store, image_name, key_for
 from . import preview
 from .render import last_line, log_chunk
 from .terms import Terms
@@ -50,7 +50,7 @@ ACCESS_HELP = {
 SETTABLE = {
     "default_agent": str, "branch_prefix": str, "worktree_dir": str, "autostart": bool, "notify": bool,
     "check_updates": bool, "editor": str, "default_access": str, "wait_for_done": bool, "check_tools": bool,
-    "alf_ad": bool, "fix_prompt": str,
+    "alf_ad": bool, "fix_prompt": str, "keep_going": bool,
 }
 
 
@@ -92,6 +92,19 @@ def register(path: Path) -> git.Repo:
 
 def unregister(root: Path) -> None:
     write_registry([p for p in read_registry() if Path(p) != root])
+
+
+def unresolved_failures(st) -> list:
+    """The failed tasks still to look at: not those that may fail ("Keep going" ones), nor those that ran
+    again and passed (a fix's retry, the end tasks after a fix)."""
+    out = []
+    for i, t in enumerate(st.tasks):
+        if t.status != FAILED or t.on_fail == "continue":
+            continue
+        if any(o.title == t.title and o.status == DONE for o in st.tasks[i + 1:]):
+            continue
+        out.append(t)
+    return out
 
 
 @dataclass
@@ -324,7 +337,7 @@ class Grove:
         alive = c.store.runner_alive(w.path)
         running = st.running()
         pending = sum(t.status == PENDING for t in st.tasks)
-        failed = not alive and st.paused and st.last_event == "failed" and any(t.status == FAILED for t in st.tasks)
+        failed = not alive and bool(unresolved_failures(st))
         open_asks = [a for a in st.asks if a.get("answer") is None] if alive else []
         if open_asks:
             a = open_asks[0]
@@ -339,7 +352,8 @@ class Grove:
         elif running:
             activity = "⚠ interrupted: Run picks it up again"
         elif failed:
-            activity = f"✗ {[t for t in st.tasks if t.status == FAILED][-1].title} failed"
+            bad = unresolved_failures(st)
+            activity = f"✗ {bad[-1].title} failed" + (f" (+{len(bad) - 1} more)" if len(bad) > 1 else "")
         elif st.paused and pending:
             activity = f"‖ paused · {pending} queued"
         elif pending:

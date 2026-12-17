@@ -25,7 +25,7 @@ WHEN_LABELS = {
 KIND_CHOICES = ("prompt", "shell")
 ON_FAIL_CHOICES = ("stop", "continue", "fix")
 ON_FAIL_LABELS = {
-    "stop": "Stop the queue",
+    "stop": "Count it as failed",  # the queue stops then only when "Keep going after a failure" is off
     "continue": "Keep going",
     "fix": "Ask the agent to fix it, then retry",
 }
@@ -230,6 +230,7 @@ class Settings:
     fix_prompt: str = ""
     default_access: str = "auto"
     wait_for_done: bool = True
+    keep_going: bool = True  # a failed task doesn't stop the queue (3 in a row do)
     check_tools: bool = True
     alf_ad: bool = True
     port: int = 7300  # grove's app; its previews are on the next port
@@ -376,6 +377,7 @@ def load_settings(user_config: bool = True) -> Settings:
         fix_prompt=data.get("fix_prompt", "").strip(),
         default_access=data.get("default_access", "auto") if data.get("default_access") in ACCESS else "auto",
         wait_for_done=bool(data.get("wait_for_done", True)),
+        keep_going=bool(data.get("keep_going", True)),
         check_tools=bool(data.get("check_tools", True)),
         alf_ad=bool(data.get("alf_ad", True)),
         port=_port(data.get("port", data.get("panel_port", 7300))),
