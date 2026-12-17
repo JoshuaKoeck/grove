@@ -122,6 +122,22 @@ BUILTIN_TASKS = [
         enabled=False,
     ),
     DefaultTask(
+        name="Switch to the branch, up to date",
+        when="on_create",
+        kind="shell",
+        run=(
+            'branch=$(git symbolic-ref -q --short HEAD) || { echo "not on a branch (detached HEAD)"; exit 1; }; '
+            'echo "on $branch"; '
+            'git remote get-url origin >/dev/null 2>&1 || { echo "no origin remote: nothing to update from"; exit 0; }; '
+            "git fetch -q --prune origin || exit 1; "
+            'if git rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null; then '
+            'git branch -q --set-upstream-to "origin/$branch" && git merge --ff-only "origin/$branch"; '
+            'elif [ -n "$GROVE_BASE" ] && git rev-parse -q --verify "refs/remotes/origin/$GROVE_BASE" >/dev/null; then '
+            'git merge --ff-only "origin/$GROVE_BASE" || echo "$branch has commits of its own: left as it is"; '
+            "fi"
+        ),
+    ),
+    DefaultTask(
         name="Commit",
         when="after_each",
         kind="shell",
@@ -130,11 +146,24 @@ BUILTIN_TASKS = [
     ),
     DefaultTask(
         name="Push",
-        when="at_end",
+        when="after_each",
         kind="shell",
         run=(
             'git remote get-url origin >/dev/null 2>&1 || { echo "no origin remote, not pushing"; exit 0; }; '
             "git push -u origin HEAD"
+        ),
+    ),
+    DefaultTask(
+        name="Open pull request",
+        when="at_end",
+        kind="shell",
+        run=(
+            'git remote get-url origin >/dev/null 2>&1 || { echo "no origin remote: no pull request"; exit 0; }; '
+            'if gh pr view --json url -q .url 2>/dev/null; then echo "PR already open"; exit 0; fi; '
+            'base=""; if [ -n "$GROVE_BASE" ] && git rev-parse -q --verify "refs/remotes/origin/$GROVE_BASE" >/dev/null; then base="$GROVE_BASE"; fi; '
+            'if [ -n "$base" ] && [ "$(git branch --show-current)" = "$base" ]; then echo "on $base itself: no pull request"; exit 0; fi; '
+            'if [ -n "$base" ] && [ "$(git rev-list --count "origin/$base..HEAD")" = 0 ]; then echo "no commits that $base lacks: no pull request"; exit 0; fi; '
+            'git push -q -u origin HEAD && gh pr create --fill ${base:+--base "$base"}'
         ),
     ),
     DefaultTask(
@@ -143,14 +172,7 @@ BUILTIN_TASKS = [
         kind="shell",
         run="grove ci-wait",
         on_fail="fix",
-        max_fixes=3,
-    ),
-    DefaultTask(
-        name="Open pull request",
-        when="at_end",
-        kind="shell",
-        run="gh pr view >/dev/null 2>&1 && echo 'PR already open' || gh pr create --fill",
-        enabled=False,
+        max_fixes=10,
     ),
 ]
 

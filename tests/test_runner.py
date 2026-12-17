@@ -1,7 +1,12 @@
+import dataclasses
+import os
+import subprocess
 import sys
 import textwrap
 import time
 from pathlib import Path
+
+import pytest
 
 from grove import actions, config, git, runner
 from grove.formatters import ClaudeStream, plain
@@ -383,3 +388,64 @@ def test_a_feature_runs_on_the_model_you_picked(env):
     runner.run(repo.root, path)
     log = store.log_path(path, task.id).read_text()
     assert "▶ Argv · small" in log and "ARGS two --model small" in log
+
+
+FAKE_GH = """#!/bin/sh
+echo "gh $*" >> "$FAKE_LOG"
+case "$1 $2" in
+  "pr view") [ -f "$FAKE_LOG.pr" ] && echo https://github.com/you/app/pull/1 && exit 0; exit 1;;
+  "pr create") touch "$FAKE_LOG.pr"; echo https://github.com/you/app/pull/1;;
+esac
+"""
+FAKE_GROVE = """#!/bin/sh
+echo "grove $*" >> "$FAKE_LOG"
+test -f fixed.txt || { echo 'CI: completed (failure)'; exit 1; }
+echo 'CI: completed (success)'
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="shell scripts stand in for gh and grove")
+def test_the_built_in_flow_from_branch_to_green_ci(env, monkeypatch):
+    """grove's own default tasks: an up-to-date branch, commit and push after each prompt, then a pull
+    request and CI, with the agent fixing CI (pushed like any prompt) until it's green."""
+    remote = env.root.parent / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    subprocess.run(["git", "remote", "add", "origin", str(remote)], cwd=env.root, check=True)
+    subprocess.run(["git", "push", "-q", "origin", "main"], cwd=env.root, check=True)
+    bin_dir = env.root.parent / "fakebin"
+    bin_dir.mkdir()
+    for name, text in (("gh", FAKE_GH), ("grove", FAKE_GROVE)):
+        (bin_dir / name).write_text(text)
+        (bin_dir / name).chmod(0o755)
+    log = env.root.parent / "calls.log"
+    monkeypatch.setenv("FAKE_LOG", str(log))
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    # grove runs its own grove first on a task's PATH: CI is the stand-in, the rest grove's defaults as they are
+    fake_ci = f"'{(bin_dir / 'grove').as_posix()}' ci-wait"
+    tasks = [dataclasses.replace(t, run=fake_ci) if t.name == "Watch CI" else t for t in config.BUILTIN_TASKS]
+    assert [t.run for t in config.BUILTIN_TASKS if t.name == "Watch CI"] == ["grove ci-wait"]
+    config.write_tasks(env.config / "tasks.toml", tasks)
+
+    repo, settings, path, store = setup(env)
+    (path / ".can_fix").write_text("")
+    (path / "feature.txt").write_text("new\n")
+    actions.add_task(repo, settings, path, "prompt", "build it", start=False)
+    done_adding(store, path)
+    runner.run(repo.root, path)
+
+    st = store.load(path)
+    assert [(t.title, t.status) for t in st.tasks] == [
+        ("Switch to the branch, up to date", "done"),
+        ("build it", "done"), ("Commit", "done"), ("Push", "done"),
+        ("Open pull request", "done"), ("Watch CI", "failed"),
+        ("Fix: Watch CI", "done"), ("Commit", "done"), ("Push", "done"),
+        ("Open pull request", "done"), ("Watch CI", "done"),
+    ]
+    assert not st.paused
+    calls = log.read_text()
+    assert calls.count("gh pr create") == 1 and "--base main" in calls  # once: the second time it's open
+    assert calls.count("grove ci-wait") == 2
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=path, capture_output=True, text=True).stdout.strip()
+    pushed = subprocess.run(["git", "ls-remote", str(remote), "feat"], capture_output=True, text=True).stdout
+    assert pushed.startswith(head)  # the fix is pushed, so CI ran on it
+    assert (path / "fixed.txt").exists()
