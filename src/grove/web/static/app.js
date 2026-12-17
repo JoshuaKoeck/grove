@@ -56,18 +56,84 @@ function slug(name) {
 /** Keep a list's elements: re-made only when an item's signature changes (so focus and typing survive). */
 function keyed(box, items, keyOf, sigOf, make) {
   const old = new Map([...box.children].filter((e) => e.dataset.key).map((e) => [e.dataset.key, e]));
-  let prev = null;
+  const first = !box.dataset.drawn;
+  box.dataset.drawn = "1";
+  let prev = null, i = 0;
   for (const it of items) {
     const k = String(keyOf(it)), sig = sigOf(it);
     let el = old.get(k);
     if (el && el.dataset.sig !== sig) { const n = make(it); n.dataset.key = k; n.dataset.sig = sig; el.replaceWith(n); el = n; }
-    else if (!el) { el = make(it); el.dataset.key = k; el.dataset.sig = sig; }
+    else if (!el) { // new here: it slides in once (the first time, one after the other)
+      el = make(it); el.dataset.key = k; el.dataset.sig = sig;
+      el.classList.add("enter");
+      el.style.setProperty("--i", first ? Math.min(i, 12) : 0);
+      el.addEventListener("animationend", (e) => { if (e.target === el) el.classList.remove("enter"); }, { once: true });
+    }
+    i++;
     old.delete(k);
     const want = prev ? prev.nextElementSibling : box.firstElementChild;
     if (el !== want) box.insertBefore(el, want);
     prev = el;
   }
   for (const el of old.values()) el.remove();
+}
+
+// ---------------------------------------------------------------- motion (the TUI's, in the page)
+
+const CALM = matchMedia("(prefers-reduced-motion: reduce)");
+/** The TUI's spinner. Its frame comes from the clock, so a row that's drawn again doesn't start over. */
+const SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
+const spinFrame = () => SPINNER[Math.floor(Date.now() / 80) % SPINNER.length];
+const spinner = (title) => h("span.brl", { title }, spinFrame());
+const SPINNING = document.getElementsByClassName("brl");
+setInterval(() => {
+  if (document.hidden || !SPINNING.length) return;
+  const c = CALM.matches ? "⠿" : spinFrame();
+  for (const el of SPINNING) if (el.textContent !== c) el.textContent = c;
+}, 80);
+
+/** grove's mark, pixel by pixel, with when each pixel appears as it grows (as in logo.py: trunks up, crowns outwards). */
+let PIXELS = null;
+function logoPixels() {
+  if (PIXELS) return PIXELS;
+  const D8 = [[2, 4], [1, 6], [0, 8], [0, 8], [0, 8], [0, 8], [1, 6], [2, 4]];
+  const D10 = [[3, 4], [1, 8], [1, 8], [0, 10], [0, 10], [0, 10], [0, 10], [1, 8], [1, 8], [3, 4]];
+  const crown = (rows, x, y) => rows.flatMap(([o, w], r) => Array.from({ length: w }, (_, k) => [x + o + k, y + r]));
+  const trunk = (x, y, w, hh) => Array.from({ length: w * hh }, (_, n) => [x + Math.floor(n / hh), y + (n % hh)]);
+  const shapes = [["t", trunk(3, 16, 2, 4), 0.22, 0.14], ["c", crown(D8, 0, 7), 0.36, 0.24], ["t", trunk(15, 15, 2, 5), 0.30, 0.16],
+    ["c", crown(D8, 12, 6), 0.46, 0.24], ["t", trunk(9, 12, 2, 8), 0, 0.26], ["c", crown(D10, 5, 0), 0.24, 0.34]];
+  const lit = new Map();
+  for (const [kind, cells, start, span] of shapes) {
+    for (const [i, j] of cells) for (const [di, dj] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) lit.delete(`${i + di},${j + dj}`);
+    if (kind === "t") {
+      const js = cells.map((c) => c[1]), top = Math.min(...js), bottom = Math.max(...js);
+      for (const [i, j] of cells) lit.set(`${i},${j}`, start + (span * (bottom - j)) / Math.max(1, bottom - top));
+    } else {
+      const cx = cells.reduce((a, c) => a + c[0], 0) / cells.length + 0.5, cy = cells.reduce((a, c) => a + c[1], 0) / cells.length + 0.5;
+      const d = ([i, j]) => Math.hypot(i + 0.5 - cx, j + 0.5 - cy), far = Math.max(...cells.map(d));
+      for (const c of cells) lit.set(`${c[0]},${c[1]}`, start + (span * d(c)) / far);
+    }
+  }
+  const end = Math.max(...lit.values());
+  PIXELS = [...lit].map(([k, t]) => [...k.split(",").map(Number), t / end]);
+  return PIXELS;
+}
+/** The mark as an SVG of pixels; grow() plays the TUI's splash on it (light pixels that settle into mint). */
+function logoMark(cls = "mark", ms = 900) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 20 20");
+  svg.setAttribute("shape-rendering", "crispEdges");
+  svg.setAttribute("class", "px " + cls);
+  svg.style.setProperty("--spark", `${Math.round(ms * 0.08)}ms`);
+  for (const [x, y, t] of logoPixels()) {
+    const r = document.createElementNS(NS, "rect");
+    r.setAttribute("x", x); r.setAttribute("y", y); r.setAttribute("width", 1.02); r.setAttribute("height", 1.02);
+    r.style.setProperty("--at", `${Math.round(t * ms)}ms`);
+    svg.append(r);
+  }
+  svg.grow = () => { svg.classList.remove("grow"); void svg.getBoundingClientRect(); svg.classList.add("grow"); };
+  return svg;
 }
 
 const ALF = `<svg class="alf-glyph" viewBox="0 0 12 14"><path d="M1 13.5V5.5A5 5 0 0 1 11 5.5V13.5Z" fill="#A78BFA"/></svg>`;
@@ -115,6 +181,7 @@ const G = {
   prevFeatures: {},
   dialogUpdate: null,
   lastWt: "",
+  live: false,
   shownSeen: JSON.parse(localStorage.getItem("grove.shown") || "{}"), // wt -> newest shown time seen
 };
 const R = () => G.st?.repo || null;
@@ -146,8 +213,10 @@ function refresh() {
 
 function listen() {
   const es = new EventSource("/api/events");
-  es.onmessage = (e) => { const v = +e.data; if (v !== version) { version = v; refresh(); } };
-  es.onerror = () => { es.close(); setTimeout(listen, 1500); };
+  const live = (on) => { if (G.live !== on) { G.live = on; if (G.st) renderStatus(); } };
+  es.onopen = () => live(true);
+  es.onmessage = (e) => { live(true); const v = +e.data; if (v !== version) { version = v; refresh(); } };
+  es.onerror = () => { live(false); es.close(); setTimeout(listen, 1500); };
 }
 
 // ---------------------------------------------------------------- where you are (the address)
@@ -184,6 +253,7 @@ function render() {
   renderTop();
   renderSide();
   renderMain();
+  renderStatus();
   for (const [id, tv] of TERMS) if (!G.st.terms.find((t) => t.id === id)) tv.dispose();
   notices();
   watchTransitions();
@@ -192,6 +262,7 @@ function render() {
 
 function renderTop() {
   const st = G.st, r = R();
+  $("#top").classList.toggle("busy", !!r?.features.some((f) => f.running));
   const pick = $("#repo-pick");
   const sig = JSON.stringify([st.repos.map((x) => [x.id, x.name]), r?.id]);
   if (pick.dataset.sig !== sig) {
@@ -225,7 +296,7 @@ function renderTop() {
 
 function featureDot(f) {
   if (f.asks.length) return h("span.dot.ask", { title: "Waiting for you" });
-  if (f.running) return h("span.dot.run", { title: "Running" });
+  if (f.running) return spinner("Running");
   if (f.failed) return h("span.dot.fail", { title: "A task failed" });
   if (f.waiting) return h("span.dot.wait", { title: "Tasks done: Done adding runs the end tasks" });
   if (f.interrupted) return h("span.dot.fail", { title: "Interrupted" });
@@ -326,8 +397,10 @@ function renderMain() {
 }
 
 function welcomeView() {
+  const mark = logoMark("mark", 1100);
+  requestAnimationFrame(() => mark.grow());
   return { el: h("div.view", h("div.empty",
-    h("span", { html: '<svg class="mark"><use href="#logo"/></svg>' }),
+    mark,
     h("h2", "Welcome to grove"),
     h("p", "Add a repository: one on this computer, or one to clone. Then add a feature, and tell its agent what to do."),
     h("button.primary", { onclick: addRepoDialog }, "Add a repository"))) };
@@ -339,10 +412,18 @@ function overviewView() {
   const cards = h("div.cards");
   const warn = h("div");
   const el = h("div.view",
-    h("div.view-head", h("h1", h("span.t", "")), h("div.tools",
+    h("div.view-head", h("h1", h("span.path", "~/"), h("span.t", ""), h("i.caret")), h("div.tools",
       h("button", { onclick: () => chatDialog() }, "New chat", h("span.k", "c")),
       h("button.primary", { onclick: newFeatureDialog }, "+ New feature", h("span.k", "n")))),
     h("div.overview", warn, h("h2", "Features"), cards));
+  // a soft light follows the pointer over the cards
+  cards.addEventListener("pointermove", (e) => {
+    const c = e.target.closest?.(".card");
+    if (!c) return;
+    const b = c.getBoundingClientRect();
+    c.style.setProperty("--mx", `${e.clientX - b.left}px`);
+    c.style.setProperty("--my", `${e.clientY - b.top}px`);
+  });
   return {
     el,
     update() {
@@ -354,9 +435,9 @@ function overviewView() {
       if (def && !def.installed) warn.append(h("div.hold", `${def.label} isn't installed on this computer, so its tasks can't run.`, h("button.small.primary", { onclick: toolsDialog }, "Install it")));
       if (r.error) warn.append(h("div.hold", "⚠ " + r.error));
       keyed(cards, [...r.features, { key: "+new" }], (f) => f.key, (f) => JSON.stringify(f.key === "+new" ? 0 : [f.name, f.branch, f.activity, f.running, f.asks.length, f.failed, f.waiting, f.done, f.total, f.changed, f.ahead, f.agent_label, f.pinned, f.interrupted, f.paused]), (f) => {
-        if (f.key === "+new") return h("div.card.new", { onclick: newFeatureDialog }, h("b", "+ New feature"), h("span", "A name: grove makes its branch, here and on the remote, and a folder for it."));
+        if (f.key === "+new") return h("div.card.new", { onclick: newFeatureDialog }, h("b", h("span.plus", "+"), " New feature"), h("span", "A name: grove makes its branch, here and on the remote, and a folder for it."));
         const cls = f.asks.length ? "ask" : f.failed || f.interrupted ? "fail" : "";
-        return h("div.card", { onclick: () => go({ kind: "feature", wt: f.key }) },
+        return h("div.card" + (f.running ? ".running" : "") + (f.asks.length ? ".asking" : ""), { onclick: () => go({ kind: "feature", wt: f.key }) },
           h("div.top", featureDot(f), h("span.name", f.pinned ? "★ " : "", f.main ? f.branch || f.name : f.name), h("span.grow"),
             f.changed ? h("span.pill.amber", `±${f.changed}`) : null, f.ahead ? h("span.pill.blue", `↑${f.ahead}`) : null),
           h("div.branch", f.main ? "main checkout · " + f.path : "⎇ " + f.branch),
@@ -428,6 +509,22 @@ function featureView(wt) {
         h("span.x", { onmousedown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); act("term/close", { term: t.id }); if (tabName === "term:" + t.id) showTab("output"); }, title: "Close it" }, "×")));
     }
     tabsBar.append(h("div.fill"));
+    moveInk();
+  }
+  /** The line under the open tab slides from the one before. */
+  function moveInk() {
+    const was = tabsBar._ink;
+    const ink = h("i.ink");
+    tabsBar.append(ink);
+    const place = (x, w, anim) => { ink.style.transition = anim ? "" : "none"; ink.style.transform = `translateX(${x}px)`; ink.style.width = `${w}px`; };
+    if (was) place(was.x, was.w, false);
+    requestAnimationFrame(() => {
+      const on = tabsBar.querySelector(".tab.on");
+      if (!on) { ink.style.width = "0"; return; }
+      tabsBar._ink = { x: on.offsetLeft, w: on.offsetWidth };
+      if (!was) place(on.offsetLeft, on.offsetWidth, false);
+      else { void ink.offsetWidth; place(on.offsetLeft, on.offsetWidth, true); }
+    });
   }
 
   function drawHead(f) {
@@ -529,7 +626,7 @@ const STATUS = { pending: "·", done: "✓", failed: "✗", skipped: "–" };
 const GROUPS = { on_create: "on create", before_each: "before", after_each: "after", at_end: "at end", fix: "fix" };
 
 function taskRow(f, t, on, pick) {
-  const st = h("span.st." + t.status, t.status === "running" ? (f.alive ? h("span.spin") : "⚠") : STATUS[t.status] || "·");
+  const st = h("span.st." + t.status, t.status === "running" ? (f.alive ? spinner() : "⚠") : STATUS[t.status] || "·");
   const info = [];
   if (t.auto) info.push(GROUPS[t.group] || t.group);
   if (t.status === "running" && t.started) info.push(dur(t.started));
@@ -689,12 +786,13 @@ function outputTab(wt, state) {
       if (want !== shown || dead) return;
       if (r.reset) { out.textContent = ""; }
       const stick = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
+      const live = offset > 0 && !r.reset; // what arrives as it's written fades in; a whole log at once doesn't
       for (const it of r.items) {
-        if (it.md !== undefined) out.append(h("div.md", { html: it.md }));
+        if (it.md !== undefined) out.append(h("div.md" + (live ? ".new" : ""), { html: it.md }));
         else {
           let box = out.lastElementChild;
           if (!box || !box.classList.contains("text")) { box = h("div.text"); out.append(box); }
-          for (const line of it.text) box.append(h("div", { html: line || "" }));
+          for (const line of it.text) box.append(h("div" + (live ? ".new" : ""), { html: line || "" }));
         }
       }
       offset = r.offset;
@@ -1333,7 +1431,8 @@ function dialog({ title, sub, body, buttons = [], wide = false, onclose }) {
   function close() {
     if (closed) return;
     closed = true;
-    back.remove();
+    back.classList.add("out");
+    setTimeout(() => back.remove(), CALM.matches ? 0 : 150);
     document.removeEventListener("keydown", keys, true);
     if (G.dialogUpdate === api.update) G.dialogUpdate = null;
     onclose?.();
@@ -1634,7 +1733,7 @@ async function computerDialog() {
 function asksList(a, d, picks) {
   const box = h("div", { style: { display: "flex", flexDirection: "column", gap: "10px" } });
   if (a.lines.length && a.source === "pending") box.append(h("p", `From ${a.lines.join(" and ")}. Nothing changes until you apply them.`));
-  if (a.running) box.append(h("div.row", h("span.spin"), h("span", "Your agent is looking at the repository (read-only)…")), h("div.lines", a.lines.join("\n") || "…"));
+  if (a.running) box.append(h("div.row", spinner(), h("span", "Your agent is looking at the repository (read-only)…")), h("div.lines", a.lines.join("\n") || "…"));
   if (a.error) box.append(h("div.warn", a.error));
   if (!a.running && !a.error && !a.suggestions.length) box.append(h("p", "Nothing to suggest: grove is set up well for this repository."));
   if (a.suggestions.length) {
@@ -1685,6 +1784,7 @@ function helpDialog() {
     h("p", "When the agent needs your OK or asks something, it shows up above the queue. Output shows what it says and does; Changes what it changed (per task); Preview your dev server; Files what it showed you. Open the agent or a shell for a real terminal."),
     h("div.list", k(["n"], "New feature"), k(["c"], "New chat"), k(["a"], "Add a task (the box below the queue)"), k(["r"], "Run the queue"), k(["p"], "Pause after the current task"), k(["x"], "Stop now"),
       k(["o"], "Open the agent here"), k(["t"], "A shell here"), k(["1", "–", "4"], "Output, Changes, Preview, Files"), k(["[", "]"], "Previous / next feature"), k(["v"], "Overview"), k(["s"], "Settings"),
+      k(["f"], "Full screen: only the work (Esc leaves)"), k([MOD, "Shift", "F"], "Full screen, also from a terminal"), k(["b"], "Show or hide the sidebar"),
       k(["Shift", "Enter"], "In a terminal: a new line (Claude Code, Codex)"), k([MOD, "+ / −"], "In a terminal: bigger / smaller text")),
   ], buttons: [{ label: "Got it", cls: "primary" }] });
 }
@@ -1700,10 +1800,14 @@ function agentPicker() {
 
 function toast(text, level = "info", actions = [], timeout = 7000) {
   const box = $("#toasts");
-  const t = h("div.toast." + level, h("div.grow", h("div.msg", text), actions.length ? h("div.acts", actions.map((a) => h("button.small" + (a.primary === false ? "" : ".primary"), { onclick: () => { t.remove(); a.fn(); } }, a.label))) : null),
-    h("button.ghost.small.icon", { onclick: () => t.remove() }, "✕"));
+  const gone = () => { if (t.classList.contains("out")) return; t.classList.add("out"); setTimeout(() => t.remove(), CALM.matches ? 0 : 200); };
+  const life = timeout ? (actions.length ? timeout * 2 : timeout) : 0;
+  const t = h("div.toast." + level + (life ? "" : ".sticky"),
+    h("div.grow", h("div.msg", text), actions.length ? h("div.acts", actions.map((a) => h("button.small" + (a.primary === false ? "" : ".primary"), { onclick: () => { gone(); a.fn(); } }, a.label))) : null),
+    h("button.ghost.small.icon", { onclick: gone }, "✕"));
+  t.style.setProperty("--life", `${life}ms`); // the line along its foot runs out as it goes
   box.append(t);
-  if (timeout) setTimeout(() => t.remove(), actions.length ? timeout * 2 : timeout);
+  if (life) setTimeout(gone, life);
   while (box.children.length > 5) box.firstChild.remove();
 }
 
@@ -1743,12 +1847,112 @@ function watchTransitions() {
   }
 }
 
+// ================================================================ the status bar (the TUI's footer)
+
+const isZen = () => document.body.classList.contains("zen");
+function renderStatus() {
+  const bar = $("#status");
+  const r = R(), st = G.st;
+  const fs = r?.features || [];
+  const running = fs.filter((f) => f.running), asking = fs.filter((f) => f.asks.length), failed = fs.filter((f) => f.failed || f.interrupted);
+  const here = G.view.kind === "feature" ? feature(G.view.wt) : null;
+  const sig = JSON.stringify([G.live, r?.name, here?.branch, running.map((f) => f.key), asking.map((f) => f.key), failed.map((f) => f.key), isZen(), st?.terms.filter((t) => t.alive).length]);
+  if (bar.dataset.sig === sig) return;
+  bar.dataset.sig = sig;
+  bar.textContent = "";
+  const seg = (cls, attrs, ...kids) => h("div.seg-s" + cls, attrs, ...kids);
+  const goTo = (list) => () => { if (list.length) go({ kind: "feature", wt: (list.find((f) => f.key !== G.view.wt) || list[0]).key }); };
+  bar.append(seg("", { title: G.live ? "Connected to grove: what you see is live" : "Not connected to grove: trying again" },
+    G.live ? h("span.dot.live") : h("span.dot.fail"), h("span" + (G.live ? "" : ".red"), G.live ? "live" : "offline")));
+  if (r) bar.append(seg("", { title: r.path || "" }, h("span.faint", "~/"), r.name, here ? h("span.faint", " ⎇ " + (here.branch || "detached")) : null));
+  if (running.length) bar.append(seg(".click.amber", { onclick: goTo(running), title: running.map((f) => f.name).join(", ") }, spinner(), `${running.length} running`));
+  if (asking.length) bar.append(seg(".click.amber", { onclick: goTo(asking), title: asking.map((f) => f.name).join(", ") }, "?", `${plural(asking.length, "feature")} waiting for you`));
+  if (failed.length) bar.append(seg(".click.red", { onclick: goTo(failed), title: failed.map((f) => f.name).join(", ") }, "✗", `${failed.length} failed`));
+  const terms = st?.terms.filter((t) => t.alive).length || 0;
+  if (terms) bar.append(seg("", { title: "Terminals running" }, h("span.faint", "$"), plural(terms, "terminal")));
+  bar.append(h("div.fill"));
+  bar.append(seg(".keys", {}, ...[["n", "new"], ["c", "chat"], ["b", "sidebar"], ["f", "full screen"], ["?", "help"]].flatMap(([k, w]) => [h("b", k), ` ${w}   `])));
+  bar.append(seg(".click", { onclick: () => setZen(), title: isZen() ? "Leave full screen (f, Esc)" : `Full screen: only the work (f, or ${MOD}+Shift+F)` }, isZen() ? "⤡ exit full screen" : "⤢ full screen"));
+  bar.append(seg("", { title: "grove's time" }, h("span.clock.faint", clock())));
+}
+const clock = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+setInterval(() => { const c = $("#status .clock"); if (c) c.textContent = clock(); }, 10000);
+
+// ================================================================ full screen, the sidebar
+
+/** Full screen: the page fills the screen, and only the work is on it (no top bar, no sidebar). */
+function setZen(on = !isZen()) {
+  document.body.classList.toggle("zen", on);
+  try {
+    if (on && !document.fullscreenElement) document.documentElement.requestFullscreen?.()?.catch?.(() => {});
+    if (!on && document.fullscreenElement) document.exitFullscreen?.()?.catch?.(() => {});
+  } catch { /* the page's own full screen, then */ }
+  if (on) peekExit(2200);
+  $("#status").dataset.sig = "";
+  if (G.st) renderStatus();
+}
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && isZen()) setZen(false); });
+let peekTimer = null;
+function peekExit(ms) {
+  const b = $("#zen-exit");
+  b.classList.add("show");
+  clearTimeout(peekTimer);
+  peekTimer = setTimeout(() => b.classList.remove("show"), ms);
+}
+document.addEventListener("pointermove", (e) => { if (isZen() && e.clientY < 48) peekExit(1500); }, { passive: true });
+$("#zen-exit").addEventListener("click", () => setZen(false));
+
+function setSide(show = document.body.classList.contains("noside")) {
+  document.body.classList.toggle("noside", !show);
+  localStorage.setItem("grove.side", show ? "1" : "0");
+}
+if (localStorage.getItem("grove.side") === "0") document.body.classList.add("noside");
+$("#side-toggle").addEventListener("click", () => setSide());
+
+// ================================================================ the splash: the mark grows, as in the TUI
+
+function splash() {
+  if (sessionStorage.getItem("grove.splash") || CALM.matches) return false;
+  sessionStorage.setItem("grove.splash", "1");
+  const GROW = 900, HOLD = 450;
+  const mark = logoMark("", GROW);
+  const el = h("div", { id: "splash", title: "Any key or a click skips it" },
+    h("div.inner", mark, h("div.word", "grove"), h("div.tag", spinner(), "worktrees · agents · queues")));
+  document.body.append(el);
+  requestAnimationFrame(() => mark.grow());
+  let done = false;
+  function finish() {
+    if (done) return;
+    done = true;
+    document.removeEventListener("keydown", skip, true);
+    el.classList.add("out");
+    setTimeout(() => el.remove(), 500);
+    setTimeout(() => BRAND.grow(), 120);
+  }
+  function skip(e) { e.preventDefault(); e.stopPropagation(); finish(); }
+  document.addEventListener("keydown", skip, true);
+  el.addEventListener("click", finish);
+  setTimeout(finish, GROW + HOLD);
+  return true;
+}
+
+// the mark in the top bar grows again when you point at it
+const BRAND = logoMark("mark", 650);
+$("#brand .mark").replaceWith(BRAND);
+$("#brand").addEventListener("mouseenter", () => BRAND.grow());
+
 // ================================================================ keys
+
+// full screen from anywhere, a terminal too
+document.addEventListener("keydown", (e) => {
+  if ((IS_MAC ? e.metaKey : e.ctrlKey) && e.shiftKey && e.code === "KeyF") { e.preventDefault(); e.stopPropagation(); setZen(); }
+}, true);
 
 document.addEventListener("keydown", (e) => {
   const t = e.target;
   if (t.closest?.(".xterm") || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable) return;
   if ($("#modal-root").children.length || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === "Escape" && isZen()) { e.preventDefault(); setZen(false); return; }
   const tv = [...TERMS.values()].find((x) => x.host.isConnected && x.host.offsetParent !== null);
   if (tv) { // a terminal is on screen: what you type is for it (as in a terminal), not grove's shortcuts
     const keys = { Enter: "\r", Backspace: "\x7f", Tab: "\t", ArrowUp: "\x1b[A", ArrowDown: "\x1b[B", ArrowRight: "\x1b[C", ArrowLeft: "\x1b[D" };
@@ -1767,6 +1971,8 @@ document.addEventListener("keydown", (e) => {
     1: () => current?.showTab?.("output"), 2: () => current?.showTab?.("changes"), 3: () => current?.showTab?.("preview"), 4: () => current?.showTab?.("files"),
     "[": () => step(-1), "]": () => step(1),
   };
+  const anywhere = { f: () => setZen(), b: () => setSide() }; // with or without a repository
+  if (anywhere[e.key]) { e.preventDefault(); anywhere[e.key](); return; }
   const fn = keys[e.key];
   if (fn && r) { e.preventDefault(); fn(); }
 });
@@ -1784,6 +1990,7 @@ $("#brand").addEventListener("click", (e) => { e.preventDefault(); go({ kind: "o
 // ================================================================ start
 
 fromHash();
+if (!splash()) requestAnimationFrame(() => BRAND.grow());
 refresh().then(() => {
   if (G.st?.needs_agent_choice && G.st.agents.length && !sessionStorage.getItem("grove.picked")) agentPicker();
   if (!location.hash) go({ kind: G.view.kind }, false);
