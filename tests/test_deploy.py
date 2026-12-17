@@ -58,14 +58,27 @@ def test_reads_who_alf_is_signed_in_as():
     assert alf.parse_whoami("something else").org_label() == ""
 
 
+def fake_alf(folder, replies: dict[str, str]):
+    """A stand-in alf CLI that prints replies[its first argument]: Python, so it runs on Windows too
+    (as a .cmd there, like an npm shim; a script with a shebang elsewhere)."""
+    folder.mkdir()
+    script = folder / "alf.py"
+    script.write_text(f"import sys\nprint({replies!r}.get(sys.argv[1] if len(sys.argv) > 1 else '', ''))\n")
+    if sys.platform == "win32":
+        exe = folder / "alf.cmd"
+        exe.write_text(f'@"{sys.executable}" "{script}" %*\n')
+    else:
+        exe = folder / "alf"
+        exe.write_text(f"#!{sys.executable}\n" + script.read_text())
+        exe.chmod(0o755)
+    return exe
+
+
 def test_the_deploy_dialog_says_where_it_goes(env, app, monkeypatch):
     """Which project, in which organization (alf.toml's, else the one alf uses), signed in as whom."""
     from conftest import Client
 
-    fake = env.root.parent / "bin" / "alf"
-    fake.parent.mkdir()
-    fake.write_text(f"#!/bin/sh\ncase $1 in whoami) cat <<'X'\n{WHOAMI}\nX\n;; projects) echo '[{{\"id\": \"p1\", \"slug\": \"shop\"}}]';; esac\n")
-    fake.chmod(0o755)
+    fake = fake_alf(env.root.parent / "bin", {"whoami": WHOAMI, "projects": '[{"id": "p1", "slug": "shop"}]'})
     monkeypatch.setattr(alf, "cli", lambda: str(fake))
     c = Client(app)
     rid = c.get("state")["repo"]["id"]
