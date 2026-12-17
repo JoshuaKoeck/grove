@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>grove · your coding agents, one worktree each</title>
-  <meta name="description" content="grove is a mouse-friendly terminal app that creates git worktrees, gives each one to Claude Code, Codex or OpenCode, and works through a queue of tasks: commit, push and watching CI included. It asks you when the agent needs you, deploys to Alf, and runs on an Alf computer while you're away.">
+  <title>grove · your coding agents, one feature each, in your browser</title>
+  <meta name="description" content="grove runs coding agents on several features of your repositories at once, in your browser. Name a feature and it makes the branch and a git worktree, gives it to Claude Code, Codex or OpenCode, and works through a queue of tasks: commit, push and watching CI included. Real terminals in the page, a preview of your dev server, deploys to Alf, and it runs on an Alf computer while you're away.">
   <meta name="theme-color" content="#08090C">
   <meta property="og:title" content="grove">
-  <meta property="og:description" content="Your coding agents, one worktree each. A queue of tasks per worktree, running in the background.">
+  <meta property="og:description" content="Your coding agents, one feature each, in your browser. A queue of tasks per feature, running in the background.">
   <meta property="og:type" content="website">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/icon.png">
@@ -40,9 +40,9 @@
         <!-- mark: written by scripts/make_logo.py -->
         <svg class="mark" viewBox="0 0 20 20" width="100" height="100" shape-rendering="crispEdges" aria-hidden="true"><g fill="currentColor"><rect x="8" y="0" width="1.05" height="1.05" style="--t:0.808"/><rect x="9" y="0" width="1.05" height="1.05" style="--t:0.787"/><rect x="10" y="0" width="1.05" height="1.05" style="--t:0.787"/><rect x="11" y="0" width="1.05" height="1.05" style="--t:0.808"/><rect x="6" y="1" width="1.05" height="1.05" style="--t:0.829"/><rect x="7" y="1" width="1.05" height="1.05" style="--t:0.765"/><rect x="8" y="1" width="1.05" height="1.05" style="--t:0.717"/><rect x="9" y="1" width="1.05" height="1.05" style="--t:0.690"/><rect x="10" y="1" width="1.05" height="1.05" style="--t:0.690"/><rect x="11" y="1" width="1.05" height="1.05" style="--t:0.717"/><rect x="12" y="1" width="1.05" height="1.05" style="--t:0.765"/><rect x="13" y="1" width="1.05" height="1.05" style="--t:0.829"/><rect x="6" y="2" width="1.05" height="1.05" style="--t:0.765"/><rect x="7" y="2" width="1.05" height="1.05" style="--t:0.690"/><rect x="8" y="2" width="1.05" height="1.05" style="--t:0.629"/><rect x="9" y="2" width="1.05" height="1.05" style="--t:0.593"/><rect x="10" y="2" width="1.05" height="1.05" style="--t:0.593"/><rect x="11" y="2" width="1.05" height="1.05" style="--t:0.629"/><rect x="12" y="2" width="1.05" height="1.05" style="--t:0.690"/><rect x="13" y="2" width="1.05" height="1.05" style="--t:0.765"/><rect x="5" y="3" width="1.05" height="1.05" style="--t:0.808"/><rect x="6" y="3" width="1.05" height="1.05" style="--t:0.717"/><rect x="7" y="3" width="1.05" height="1.05" style="--t:0.629"/><rect x="8" y="3" width="1.05" height="1.05" style="--t:0.551"/><rect x="9" y="3" width="1.05" height="1.05" style="--t:0.498"/><rect x="10" y="3" width="1.05" height="1.05" style="--t:0.498"/><rect x="11" y="3" width="1.05" height="1.05" style="--t:0.551"/><rect x="12" y="3" width="1.05" height="1.05" style="--t:0.629"/><rect x="13" y="3" width="1.05" height="1.05" style="--t:0.717"/><rect x="14" y="3" width="1.05" height="1.05" style="--t:0.808"/><rect x="5" y="4" width="1.05" height="1.05" style="--t:0.787"/><rect x="6" y="4" width="1.05" height="1.05" style="--t:0.690"/><rect x="7" y="4" width="1.05" height="1.05" style="--t:0.593"/><rect x="8" y="4" width="1.05" height="1.05" style="--t:0.498"/><rect x="9" y="4" width="1.05" height="1.05" style="--t:0.412"/><rect x="10" y="4" width="1.05" height="1.05" style="--t:0.412"/><rect x="11" y="4" width="1.05" height="1.05" style="--t:0.498"/><rect x="12" y="4" width="1.05" height="1.05" style="--t:0.593"/><rect x="13" y="4" width="1.05" height="1.05" style="--t:0.690"/><rect x="14" y="4" width="1.05" height="1.05" style="--t:0.787"/><rect x="5" y="5" width="1.05" height="1.05" style="--t:0.787"/><rect x="6" y="5" width="1.05" height="1.05" style="--t:0.690"/><rect x="7" y="5" width="1.05" height="1.05" style="--t:0.593"/><rect x="8" y="5" width="1.05" height="1.05" style="--t:0.498"/><rect x="9" y="5" width="1.05" height="1.05" style="--t:0.412"/><rect x="10" y="5" width="1.05" height="1.05" style="--t:0.412"/><rect x="11" y="5" width="1.05" height="1.05" style="--t:0.498"/><rect x="12" y="5" width="1.05" height="1.05" style="--t:0.593"/><rect x="13" y="5" width="1.05" height="1.05" style="--t:0.690"/><rect x="14" y="5" width="1.05" height="1.05" style="--t:0.787"/><rect x="5" y="6" width="1.05" height="1.05" style="--t:0.808"/><rect x="6" y="6" width="1.05" height="1.05" style="--t:0.717"/><rect x="7" y="6" width="1.05" height="1.05" style="--t:0.629"/><rect x="8" y="6" width="1.05" height="1.05" style="--t:0.551"/><rect x="9" y="6" width="1.05" height="1.05" style="--t:0.498"/><rect x="10" y="6" width="1.05" height="1.05" style="--t:0.498"/><rect x="11" y="6" width="1.05" height="1.05" style="--t:0.551"/><rect x="12" y="6" width="1.05" height="1.05" style="--t:0.629"/><rect x="13" y="6" width="1.05" height="1.05" style="--t:0.717"/><rect x="14" y="6" width="1.05" height="1.05" style="--t:0.808"/><rect x="16" y="6" width="1.05" height="1.05" style="--t:0.975"/><rect x="17" y="6" width="1.05" height="1.05" style="--t:1.000"/><rect x="2" y="7" width="1.05" height="1.05" style="--t:0.857"/><rect x="3" y="7" width="1.05" height="1.05" style="--t:0.833"/><rect x="4" y="7" width="1.05" height="1.05" style="--t:0.833"/><rect x="6" y="7" width="1.05" height="1.05" style="--t:0.765"/><rect x="7" y="7" width="1.05" height="1.05" style="--t:0.690"/><rect x="8" y="7" width="1.05" height="1.05" style="--t:0.629"/><rect x="9" y="7" width="1.05" height="1.05" style="--t:0.593"/><rect x="10" y="7" width="1.05" height="1.05" style="--t:0.593"/><rect x="11" y="7" width="1.05" height="1.05" style="--t:0.629"/><rect x="12" y="7" width="1.05" height="1.05" style="--t:0.690"/><rect x="13" y="7" width="1.05" height="1.05" style="--t:0.765"/><rect x="15" y="7" width="1.05" height="1.05" style="--t:0.887"/><rect x="16" y="7" width="1.05" height="1.05" style="--t:0.887"/><rect x="17" y="7" width="1.05" height="1.05" style="--t:0.920"/><rect x="18" y="7" width="1.05" height="1.05" style="--t:0.975"/><rect x="1" y="8" width="1.05" height="1.05" style="--t:0.833"/><rect x="2" y="8" width="1.05" height="1.05" style="--t:0.777"/><rect x="3" y="8" width="1.05" height="1.05" style="--t:0.744"/><rect x="4" y="8" width="1.05" height="1.05" style="--t:0.744"/><rect x="6" y="8" width="1.05" height="1.05" style="--t:0.829"/><rect x="7" y="8" width="1.05" height="1.05" style="--t:0.765"/><rect x="8" y="8" width="1.05" height="1.05" style="--t:0.717"/><rect x="9" y="8" width="1.05" height="1.05" style="--t:0.690"/><rect x="10" y="8" width="1.05" height="1.05" style="--t:0.690"/><rect x="11" y="8" width="1.05" height="1.05" style="--t:0.717"/><rect x="12" y="8" width="1.05" height="1.05" style="--t:0.765"/><rect x="13" y="8" width="1.05" height="1.05" style="--t:0.829"/><rect x="15" y="8" width="1.05" height="1.05" style="--t:0.800"/><rect x="16" y="8" width="1.05" height="1.05" style="--t:0.800"/><rect x="17" y="8" width="1.05" height="1.05" style="--t:0.848"/><rect x="18" y="8" width="1.05" height="1.05" style="--t:0.920"/><rect x="19" y="8" width="1.05" height="1.05" style="--t:1.000"/><rect x="0" y="9" width="1.05" height="1.05" style="--t:0.857"/><rect x="1" y="9" width="1.05" height="1.05" style="--t:0.777"/><rect x="2" y="9" width="1.05" height="1.05" style="--t:0.705"/><rect x="3" y="9" width="1.05" height="1.05" style="--t:0.657"/><rect x="4" y="9" width="1.05" height="1.05" style="--t:0.657"/><rect x="5" y="9" width="1.05" height="1.05" style="--t:0.705"/><rect x="8" y="9" width="1.05" height="1.05" style="--t:0.808"/><rect x="9" y="9" width="1.05" height="1.05" style="--t:0.787"/><rect x="10" y="9" width="1.05" height="1.05" style="--t:0.787"/><rect x="11" y="9" width="1.05" height="1.05" style="--t:0.808"/><rect x="14" y="9" width="1.05" height="1.05" style="--t:0.800"/><rect x="15" y="9" width="1.05" height="1.05" style="--t:0.721"/><rect x="16" y="9" width="1.05" height="1.05" style="--t:0.721"/><rect x="17" y="9" width="1.05" height="1.05" style="--t:0.800"/><rect x="18" y="9" width="1.05" height="1.05" style="--t:0.887"/><rect x="19" y="9" width="1.05" height="1.05" style="--t:0.975"/><rect x="0" y="10" width="1.05" height="1.05" style="--t:0.833"/><rect x="1" y="10" width="1.05" height="1.05" style="--t:0.744"/><rect x="2" y="10" width="1.05" height="1.05" style="--t:0.657"/><rect x="3" y="10" width="1.05" height="1.05" style="--t:0.578"/><rect x="4" y="10" width="1.05" height="1.05" style="--t:0.578"/><rect x="5" y="10" width="1.05" height="1.05" style="--t:0.657"/><rect x="6" y="10" width="1.05" height="1.05" style="--t:0.744"/><rect x="7" y="10" width="1.05" height="1.05" style="--t:0.833"/><rect x="12" y="10" width="1.05" height="1.05" style="--t:0.975"/><rect x="13" y="10" width="1.05" height="1.05" style="--t:0.887"/><rect x="14" y="10" width="1.05" height="1.05" style="--t:0.800"/><rect x="15" y="10" width="1.05" height="1.05" style="--t:0.721"/><rect x="16" y="10" width="1.05" height="1.05" style="--t:0.721"/><rect x="17" y="10" width="1.05" height="1.05" style="--t:0.800"/><rect x="18" y="10" width="1.05" height="1.05" style="--t:0.887"/><rect x="19" y="10" width="1.05" height="1.05" style="--t:0.975"/><rect x="0" y="11" width="1.05" height="1.05" style="--t:0.833"/><rect x="1" y="11" width="1.05" height="1.05" style="--t:0.744"/><rect x="2" y="11" width="1.05" height="1.05" style="--t:0.657"/><rect x="3" y="11" width="1.05" height="1.05" style="--t:0.578"/><rect x="4" y="11" width="1.05" height="1.05" style="--t:0.578"/><rect x="5" y="11" width="1.05" height="1.05" style="--t:0.657"/><rect x="6" y="11" width="1.05" height="1.05" style="--t:0.744"/><rect x="7" y="11" width="1.05" height="1.05" style="--t:0.833"/><rect x="12" y="11" width="1.05" height="1.05" style="--t:1.000"/><rect x="13" y="11" width="1.05" height="1.05" style="--t:0.920"/><rect x="14" y="11" width="1.05" height="1.05" style="--t:0.848"/><rect x="15" y="11" width="1.05" height="1.05" style="--t:0.800"/><rect x="16" y="11" width="1.05" height="1.05" style="--t:0.800"/><rect x="17" y="11" width="1.05" height="1.05" style="--t:0.848"/><rect x="18" y="11" width="1.05" height="1.05" style="--t:0.920"/><rect x="19" y="11" width="1.05" height="1.05" style="--t:1.000"/><rect x="0" y="12" width="1.05" height="1.05" style="--t:0.857"/><rect x="1" y="12" width="1.05" height="1.05" style="--t:0.777"/><rect x="2" y="12" width="1.05" height="1.05" style="--t:0.705"/><rect x="3" y="12" width="1.05" height="1.05" style="--t:0.657"/><rect x="4" y="12" width="1.05" height="1.05" style="--t:0.657"/><rect x="5" y="12" width="1.05" height="1.05" style="--t:0.705"/><rect x="6" y="12" width="1.05" height="1.05" style="--t:0.777"/><rect x="7" y="12" width="1.05" height="1.05" style="--t:0.857"/><rect x="9" y="12" width="1.05" height="1.05" style="--t:0.371"/><rect x="10" y="12" width="1.05" height="1.05" style="--t:0.371"/><rect x="13" y="12" width="1.05" height="1.05" style="--t:0.975"/><rect x="14" y="12" width="1.05" height="1.05" style="--t:0.920"/><rect x="15" y="12" width="1.05" height="1.05" style="--t:0.887"/><rect x="16" y="12" width="1.05" height="1.05" style="--t:0.887"/><rect x="17" y="12" width="1.05" height="1.05" style="--t:0.920"/><rect x="18" y="12" width="1.05" height="1.05" style="--t:0.975"/><rect x="1" y="13" width="1.05" height="1.05" style="--t:0.833"/><rect x="2" y="13" width="1.05" height="1.05" style="--t:0.777"/><rect x="3" y="13" width="1.05" height="1.05" style="--t:0.744"/><rect x="4" y="13" width="1.05" height="1.05" style="--t:0.744"/><rect x="5" y="13" width="1.05" height="1.05" style="--t:0.777"/><rect x="6" y="13" width="1.05" height="1.05" style="--t:0.833"/><rect x="9" y="13" width="1.05" height="1.05" style="--t:0.318"/><rect x="10" y="13" width="1.05" height="1.05" style="--t:0.318"/><rect x="14" y="13" width="1.05" height="1.05" style="--t:1.000"/><rect x="15" y="13" width="1.05" height="1.05" style="--t:0.975"/><rect x="16" y="13" width="1.05" height="1.05" style="--t:0.975"/><rect x="17" y="13" width="1.05" height="1.05" style="--t:1.000"/><rect x="2" y="14" width="1.05" height="1.05" style="--t:0.857"/><rect x="3" y="14" width="1.05" height="1.05" style="--t:0.833"/><rect x="4" y="14" width="1.05" height="1.05" style="--t:0.833"/><rect x="5" y="14" width="1.05" height="1.05" style="--t:0.857"/><rect x="9" y="14" width="1.05" height="1.05" style="--t:0.265"/><rect x="10" y="14" width="1.05" height="1.05" style="--t:0.265"/><rect x="9" y="15" width="1.05" height="1.05" style="--t:0.212"/><rect x="10" y="15" width="1.05" height="1.05" style="--t:0.212"/><rect x="15" y="15" width="1.05" height="1.05" style="--t:0.657"/><rect x="16" y="15" width="1.05" height="1.05" style="--t:0.657"/><rect x="3" y="16" width="1.05" height="1.05" style="--t:0.514"/><rect x="4" y="16" width="1.05" height="1.05" style="--t:0.514"/><rect x="9" y="16" width="1.05" height="1.05" style="--t:0.159"/><rect x="10" y="16" width="1.05" height="1.05" style="--t:0.159"/><rect x="15" y="16" width="1.05" height="1.05" style="--t:0.600"/><rect x="16" y="16" width="1.05" height="1.05" style="--t:0.600"/><rect x="3" y="17" width="1.05" height="1.05" style="--t:0.448"/><rect x="4" y="17" width="1.05" height="1.05" style="--t:0.448"/><rect x="9" y="17" width="1.05" height="1.05" style="--t:0.106"/><rect x="10" y="17" width="1.05" height="1.05" style="--t:0.106"/><rect x="15" y="17" width="1.05" height="1.05" style="--t:0.543"/><rect x="16" y="17" width="1.05" height="1.05" style="--t:0.543"/><rect x="3" y="18" width="1.05" height="1.05" style="--t:0.381"/><rect x="4" y="18" width="1.05" height="1.05" style="--t:0.381"/><rect x="9" y="18" width="1.05" height="1.05" style="--t:0.053"/><rect x="10" y="18" width="1.05" height="1.05" style="--t:0.053"/><rect x="15" y="18" width="1.05" height="1.05" style="--t:0.486"/><rect x="16" y="18" width="1.05" height="1.05" style="--t:0.486"/><rect x="3" y="19" width="1.05" height="1.05" style="--t:0.314"/><rect x="4" y="19" width="1.05" height="1.05" style="--t:0.314"/><rect x="9" y="19" width="1.05" height="1.05" style="--t:0.000"/><rect x="10" y="19" width="1.05" height="1.05" style="--t:0.000"/><rect x="15" y="19" width="1.05" height="1.05" style="--t:0.429"/><rect x="16" y="19" width="1.05" height="1.05" style="--t:0.429"/></g></svg>
         <!-- /mark -->
-        <h1 class="headline" data-split>Your coding agents, one worktree each.</h1>
+        <h1 class="headline" data-split>Your coding agents, one feature each.</h1>
         <p class="lead" data-reveal style="--d: 0.55s">
-          grove is a terminal app you can drive with the mouse. It creates git worktrees in a second, hands each one to
+          grove opens in your browser. Name a feature and it makes the branch and a folder of its own, hands it to
           Claude&nbsp;Code, Codex or OpenCode, and works through a queue of tasks in the background.
         </p>
 
@@ -71,7 +71,7 @@
     <section class="shot-sec">
       <div class="wrap">
         <figure class="shot" data-tilt>
-          <img src="shots/overview.svg" alt="The grove overview: two chats and four worktrees, one running, one paused, one waiting on a failed CI check, each with what's next in its queue." width="1880" height="1100" loading="eager">
+          <img src="shots/feature.svg" alt="grove in a browser: the login-page feature with its queue running, and the Output tab showing what the agent read, changed and tested. The sidebar lists the other features, one waiting for you and one with a failed task, and two chats." width="1880" height="1100" loading="eager">
         </figure>
       </div>
     </section>
@@ -97,18 +97,18 @@
       <div class="feature-grid">
         <article class="feature" data-reveal style="--d: 0s">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="8" r="2.2"/><path d="M6 7.2v9.6M18 10.2c0 4-6 3.4-11.2 7"/></svg>
-          <h3>Worktrees in a click</h3>
-          <p>Name it and grove makes the branch and the folder beside your repo. Pin the ones you care about.</p>
+          <h3>Features, from a name</h3>
+          <p>Type a name and grove makes the branch, here and on your remote, and a folder of its own for it (a git worktree), so agents never get in each other's way.</p>
         </article>
         <article class="feature" data-reveal style="--d: 0.08s">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/></svg>
           <h3>Any agent</h3>
-          <p>Claude Code, Codex, OpenCode or your own command. Choose a default once, switch per worktree, and keep plain chats for <code>/mcp</code> or a quick <code>!</code> command.</p>
+          <p>Claude Code, Codex, OpenCode or your own command. Choose a default once, switch per feature, and keep plain chats for <code>/mcp</code> or a quick <code>!</code> command.</p>
         </article>
         <article class="feature" data-reveal style="--d: 0.16s">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.2 1.2L7 4.8M3.5 12l1.2 1.2L7 10.8"/><circle cx="5" cy="18" r="1.6"/></svg>
-          <h3>A queue per worktree</h3>
-          <p>Tasks run one after another in one conversation. The end tasks wait until you press <b>Done adding</b>. Close grove and it all keeps going.</p>
+          <h3>A queue per feature</h3>
+          <p>Tasks run one after another in one conversation. The end tasks wait until you press <b>Done adding</b>. Close the tab and it all keeps going.</p>
         </article>
         <article class="feature" data-reveal style="--d: 0.24s">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/><path d="M12 8v4l2.5 2"/></svg>
@@ -122,8 +122,8 @@
         </article>
         <article class="feature" data-reveal style="--d: 0.4s">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></svg>
-          <h3>One look, everything</h3>
-          <p>The overview shows what every worktree is doing right now, what's next, and what needs you.</p>
+          <h3>Every repo, one link</h3>
+          <p>One grove per computer, all your repositories behind it. The overview shows what every feature is doing, what's next, and what needs you.</p>
         </article>
         <article class="feature" data-reveal style="--d: 0s">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5h15a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 3.5V16h-1A1.5 1.5 0 0 1 3 14.5v-8A1.5 1.5 0 0 1 4.5 5z"/><path d="M8.8 10.6l2.1 2.1 4.3-4.3"/></svg>
@@ -132,23 +132,23 @@
         </article>
         <article class="feature" data-reveal style="--d: 0.08s">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
-          <h3>Access per worktree</h3>
+          <h3>Access per feature</h3>
           <p><b>Ask first</b>, <b>Auto</b> or <b>Allow all</b>, right next to the agent. grove sets the matching mode in Claude Code, Codex and OpenCode.</p>
         </article>
         <article class="feature" data-reveal style="--d: 0.16s">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 8.5h18M9 8.5V20"/><path d="M12.5 12.5l2 1.75-2 1.75M16 16.5h2"/></svg>
-          <h3>The agent, right inside</h3>
-          <p>Open the agent, a shell or your editor in a panel inside grove. It keeps running while you look at something else.</p>
+          <h3>Real terminals, in the page</h3>
+          <p>Chats, the agent and a shell run in real terminals, drawn on the GPU. Typing goes straight to the program, and it keeps running when you close the tab.</p>
         </article>
         <article class="feature" data-reveal style="--d: 0s">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.4"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
-          <h3>Copy, even over SSH</h3>
-          <p>Drag over text and it's copied, through your terminal, tmux or screen. Where your terminal won't take it, <b>F7</b> lets it select instead.</p>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 8.5h18"/><path d="M7.5 13.5l2.5 2.5 3-3.5 3.5 4"/></svg>
+          <h3>Preview and Files</h3>
+          <p>Your dev server, right next to the queue, and what the agent showed you: pages, pictures, PDFs. See what changed, per task, as a file tree and diffs.</p>
         </article>
         <article class="feature" data-reveal style="--d: 0.08s">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5"/><path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
           <h3>Deploy to Alf</h3>
-          <p>One button deploys a worktree to <a href="https://runalf.com" rel="noopener">Alf</a>: live, as a candidate beside it, or as a preview with its own address. grove installs Alf the first time.</p>
+          <p>One button deploys a feature to <a href="https://runalf.com" rel="noopener">Alf</a>: live, as a candidate beside it, or as a preview with its own address. grove installs Alf the first time.</p>
         </article>
         <article class="feature" data-reveal style="--d: 0.16s">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>
@@ -170,12 +170,12 @@
           <article class="step" data-step="0">
             <span class="num">01</span>
             <h3>Queue it</h3>
-            <p>Type what you want in plain words, one task per line. They line up in the worktree's queue. Press <b>Done adding</b> when that's all.</p>
+            <p>Type what you want in plain words and press Enter, then the next one. They line up in the feature's queue. Press <b>Done adding</b> when that's all.</p>
           </article>
           <article class="step" data-step="1">
             <span class="num">02</span>
             <h3>The agent works</h3>
-            <p>grove runs your agent in the worktree, headless, and keeps one conversation going from task to task.</p>
+            <p>grove runs your agent in the feature's folder, in the background, and keeps one conversation going from task to task. Watch it in <b>Output</b>.</p>
           </article>
           <article class="step" data-step="2">
             <span class="num">03</span>
@@ -210,12 +210,12 @@
         <header class="away-text" data-reveal>
           <p class="kicker">While you're away</p>
           <h2>Close the laptop. grove keeps going.</h2>
-          <p>Run grove on an <a href="https://runalf.com/docs/computers" rel="noopener">Alf computer</a>: a Linux machine of your own that stays up until you delete it. Make one with this button, or from the card in grove's corner. grove signs it in to GitHub, clones your repo and starts itself in tmux.</p>
+          <p>Run grove on an <a href="https://runalf.com/docs/computers" rel="noopener">Alf computer</a>: a Linux machine of your own that stays up until you delete it. Make one with this button, or from the card in grove's sidebar. grove signs it in to GitHub, clones your repo and starts itself in tmux.</p>
           <div class="away-deploy">
             <a href="https://runalf.com/deploy?url=https://github.com/JoshuaKoeck/grove/blob/main/computer/alf.toml" rel="noopener"><img src="assets/deploy-on-alf.svg" alt="Deploy on Alf" width="168" height="38"></a>
             <span>then <code>alf ssh grove</code></span>
           </div>
-          <p>Check in from any computer. What you copy there still lands on your own clipboard.</p>
+          <p>Then open its link from any browser: an https address only your Alf organization can open.</p>
           <p class="fine">Alf shows what it sets up before you deploy. It bills a computer by its size, for the hours it runs.</p>
         </header>
         <div class="term away-term" data-reveal style="--d: 0.12s" aria-hidden="true">
@@ -229,7 +229,8 @@
             <li class="row"><span class="st done"></span><span class="title">install tmux, grove and gh</span><span class="tag"></span></li>
             <li class="row"><span class="st done"></span><span class="title">sign in to GitHub</span><span class="tag"></span></li>
             <li class="row"><span class="st done"></span><span class="title">clone shop</span><span class="tag"></span></li>
-            <li class="row running"><span class="st running"></span><span class="title">grove, in tmux</span><span class="tag">stays up</span></li>
+            <li class="row done"><span class="st done"></span><span class="title">grove, in tmux</span><span class="tag"></span></li>
+            <li class="row running"><span class="st running"></span><span class="title">share its link</span><span class="tag">stays up</span></li>
           </ol>
           <div class="term-activity"><b>login-page</b> 3/5 · <b>checkout</b> waiting on CI · <b>search</b> needs you</div>
         </div>
@@ -256,7 +257,7 @@
             </button>
           </div>
         </div>
-        <p class="then">Then run <code>grove</code> inside any git repository.</p>
+        <p class="then">Then run <code>grove</code> inside any git repository. It opens in your browser.</p>
       </div>
     </section>
   </main>
