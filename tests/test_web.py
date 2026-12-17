@@ -371,3 +371,23 @@ def test_the_output_is_read_as_it_grows(tmp_path):
     assert any("partial line" in t for i in rest["items"] for t in i.get("text", []))
     assert any("<strong>done</strong>" in i.get("md", "") for i in rest["items"])
     assert render.log_chunk(log, rest["offset"], finished=True)["items"] == []
+
+
+def test_an_installed_grove_serves_the_page_it_started_with(monkeypatch):
+    """Reinstalling grove replaces its files while the server runs on with its old code: the page it
+    serves stays the one it started with, so the page and the API match until it restarts."""
+    from grove import update
+    from grove.web import server
+
+    monkeypatch.setattr(server, "_ASSETS", None)
+    monkeypatch.setattr(update, "installed", lambda: ("", ""))  # a source checkout: read afresh, to edit and reload
+    server.keep_assets()
+    assert server._ASSETS is None and b"deployDialog" in server._asset("app.js")
+
+    monkeypatch.setattr(update, "installed", lambda: ("a" * 40, "2026-12-17T00:00:00Z"))
+    server.keep_assets()
+    kept = server._asset("app.js")
+    assert b"deployDialog" in kept and server._asset("vendor/xterm.js")
+    server._ASSETS["app.js"] = b"what it started with"  # as if the file on disk changed since
+    assert server._asset("app.js") == b"what it started with"
+    assert server._asset("nope.js") is None

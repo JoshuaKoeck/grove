@@ -134,6 +134,8 @@ label.check input { height: auto; margin-top: 2px; accent-color: var(--primary);
 #top-actions .sug { color: var(--violet); border-color: #3A3260; background: #1E1A33; animation: glow-v 2.6s ease-in-out infinite; }
 @keyframes glow-v { 50% { box-shadow: 0 0 14px -3px rgba(180, 156, 255, .55); } }
 .alf-glyph { width: 12px; height: 13px; flex: none; }
+.alf-logo { display: inline-flex; flex: none; color: var(--fg); margin-top: 1px; }
+.alf-logo svg { width: 78px; height: 33px; }
 
 /* ------------------------------------------------ status bar (the TUI's footer) */
 #status { height: var(--status-h); flex: none; display: flex; align-items: center; gap: 2px; padding: 0 6px; background: rgba(13, 16, 23, .85); border-top: 1px solid var(--line); font: 11px/1 var(--mono); color: var(--muted); z-index: 20; user-select: none; }

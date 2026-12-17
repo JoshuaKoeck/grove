@@ -106,6 +106,7 @@ class Server:
         return f"{self.base}/?k={self.key}"
 
     def start(self) -> None:
+        keep_assets()
         for port in range(self.wanted, self.wanted + TRIES, 2):
             try:
                 server = ThreadingHTTPServer((self.host, port), _Handler)
@@ -185,7 +186,12 @@ def _cookies(header: str) -> dict[str, str]:
     return out
 
 
+_ASSETS: dict[str, bytes] | None = None  # the page as this server started with it (an install), else None
+
+
 def _asset(name: str) -> bytes | None:
+    if _ASSETS is not None:
+        return _ASSETS.get(name)
     base = resources.files("grove").joinpath("web")
     try:
         if name.startswith("vendor/"):
@@ -193,6 +199,29 @@ def _asset(name: str) -> bytes | None:
         return base.joinpath("static").joinpath(name).read_bytes()
     except (OSError, FileNotFoundError):
         return None
+
+
+def keep_assets() -> None:
+    """Read the page once, as this server starts. Reinstalling grove (an update outside the page, like
+    `grove update` or uv) replaces its files while this server runs on with the code it started with:
+    reading them afresh would pair the new page with this server's old API, and the page breaks on what
+    the API doesn't send yet. This way the page matches the server until it restarts.
+    (Not in a source checkout: there you edit the page and reload it.)"""
+    global _ASSETS
+    from .. import update
+
+    if not update.installed()[0]:
+        return
+    base = resources.files("grove").joinpath("web")
+    found: dict[str, bytes] = {}
+    for folder, prefix in (("static", ""), ("vendor", "vendor/")):
+        try:
+            for f in base.joinpath(folder).iterdir():
+                if f.is_file():
+                    found[prefix + f.name] = f.read_bytes()
+        except OSError:
+            pass
+    _ASSETS = found
 
 
 class _Handler(BaseHTTPRequestHandler):
