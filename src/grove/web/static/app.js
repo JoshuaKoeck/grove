@@ -358,12 +358,14 @@ function renderSide() {
   const feats = h("div.side-sec", h("div.side-head", h("span", "Features"), h("button.ghost", { onclick: newFeatureDialog, title: "New feature (n)" }, "+")));
   for (const f of r.features) {
     const on = v.kind === "feature" && v.wt === f.key;
-    feats.append(h("div.item" + (on ? ".on" : ""), { onclick: () => go({ kind: "feature", wt: f.key }), title: f.path },
+    feats.append(h("div.item.feat" + (on ? ".on" : ""), { onclick: () => go({ kind: "feature", wt: f.key }), title: f.main ? f.path : `${f.path}\nRight-click: pin, rename, remove…`,
+      oncontextmenu: (e) => { e.preventDefault(); featureMenu(e, f); } },
       featureDot(f),
       h("div.grow",
         h("div.name", f.pinned ? h("span.star", "★ ") : null, f.main ? f.branch || f.name : f.name),
         h("div.sub", f.main ? "main checkout" : "⎇ " + f.branch)),
-      f.total ? h("span.meta", `${f.done}/${f.total}`) : null));
+      f.total ? h("span.meta", `${f.done}/${f.total}`) : null,
+      f.main ? null : h("button.ghost.icon.x", { title: "Remove this feature… (Delete)", onclick: (e) => { e.stopPropagation(); removeFeatureDialog(f); } }, "✕")));
   }
   feats.append(h("div.item.new", { onclick: newFeatureDialog }, h("span.glyph", "+"), h("span", "New feature")));
   scroll.append(feats);
@@ -848,12 +850,15 @@ function featureMenu(e, f) {
     null,
     ["Remove feature…", () => removeFeatureDialog(f), "", f.main, "danger"],
   ];
-  menu(e.currentTarget, items);
+  menu(e.currentTarget, items, e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : null);
 }
 
-function menu(anchor, items) {
+/** A small menu under its button, or at the mouse (a right-click). */
+function menu(anchor, items, at = null) {
   const r = anchor.getBoundingClientRect();
-  const box = h("div.dlg", { style: { position: "fixed", top: r.bottom + 4 + "px", right: Math.max(8, innerWidth - r.right) + "px", width: "220px", padding: "4px", zIndex: 70, maxHeight: "none" } });
+  const place = at ? { top: Math.min(at.y, innerHeight - 40 * items.length) + "px", left: Math.min(at.x, innerWidth - 228) + "px" }
+    : { top: r.bottom + 4 + "px", right: Math.max(8, innerWidth - r.right) + "px" };
+  const box = h("div.dlg", { style: { position: "fixed", ...place, width: "220px", padding: "4px", zIndex: 70, maxHeight: "none" } });
   const close = () => { box.remove(); document.removeEventListener("mousedown", out, true); };
   const out = (e) => { if (!box.contains(e.target)) close(); };
   for (const it of items) {
@@ -1633,24 +1638,28 @@ function newFeatureDialog() {
 async function removeFeatureDialog(f) {
   let info = {};
   try { info = await post("feature/info", { repo: G.repo, wt: f.key }); } catch (e) { toast(e.message, "error"); return; }
-  const delBranch = h("input", { type: "checkbox", checked: true });
+  const lose = info.only_here || 0;  // commits on no other branch or remote branch
+  const delBranch = h("input", { type: "checkbox", checked: !lose });
   const delRemote = h("input", { type: "checkbox", checked: false });
   const force = h("input", { type: "checkbox", checked: false });
   const warn = [];
   if (info.running) warn.push(h("div.warn", "Its queue is running: removing stops it."));
   if (info.changed) warn.push(h("div.warn", `${plural(info.changed, "file")} changed and not committed: they're lost.`), h("label.check", force, h("span", "Yes, throw those changes away")));
-  if (info.ahead) warn.push(h("div.warn", `${plural(info.ahead, "commit")} not pushed: deleting the branch loses ${info.ahead === 1 ? "it" : "them"}.`));
-  dialog({
+  if (lose) warn.push(h("div.warn", `${plural(lose, "commit")} only on ${info.branch} (not pushed, not merged): the branch stays unless you tick deleting it, and then ${lose === 1 ? "it's" : "they're"} lost.`));
+  const safe = !warn.length;
+  if (safe) warn.push(h("p", "Nothing is lost: no uncommitted changes, and its commits are on other branches too."));
+  const d = dialog({
     title: `Remove ${f.name}?`,
     sub: f.path,
     body: [...warn, h("label.check", delBranch, h("span", `Delete the branch ${info.branch} here`)),
       info.remote && info.upstream ? h("label.check", delRemote, h("span", `Delete it on ${info.remote} too (an open pull request from it closes)`)) : null],
     buttons: [{ label: "Cancel" }, { label: "Remove", cls: "danger solid", fn: async () => {
       if (info.changed && !force.checked) throw new Error("Tick the box to throw the changes away, or commit them first.");
-      await act("feature/remove", { repo: G.repo, wt: f.key, force: force.checked || !!info.changed, delete_branch: delBranch.checked, delete_remote: delRemote.checked }, true);
-      go({ kind: "overview" });
+      await act("feature/remove", { repo: G.repo, wt: f.key, force: force.checked || !!info.changed || (lose > 0 && delBranch.checked), delete_branch: delBranch.checked, delete_remote: delRemote.checked }, true);
+      if (G.view.kind === "feature" && G.view.wt === f.key) go({ kind: "overview" });
     } }],
   });
+  if (safe) d.dlg.querySelector("footer button.danger")?.focus(); // nothing to lose: Enter removes it
 }
 
 function renameDialog(f) {
@@ -1919,7 +1928,7 @@ function helpDialog() {
     h("p", "A feature is a branch with a folder of its own (a git worktree). Each has a queue: prompts for the agent (✦) and shell commands ($), run one after the other. Default tasks go around them: after each prompt (tests, say) and when the queue is done (commit, push, CI)."),
     h("p", "When an agent needs your OK or asks something, it lands in the inbox in the bottom right corner: every feature's, one after the other. Output shows what it says and does; Changes what it changed (per task); Preview your dev server; Files what it showed you. Open the agent or a shell for a real terminal."),
     h("div.list", k(["n"], "New feature"), k(["c"], "New chat"), k(["a"], "Add a task (the box below the queue)"), k(["i"], "Show or tuck away the inbox (what's waiting for you)"), k(["r"], "Run the queue"), k(["p"], "Pause after the current task"), k(["x"], "Stop now"),
-      k(["o"], "Open the agent here"), k(["m"], "Next model for this feature (default, opus, sonnet…)"), k(["t"], "A shell here"), k(["1", "–", "4"], "Output, Changes, Preview, Files"), k(["[", "]"], "Previous / next feature"), k(["v"], "Overview"), k(["s"], "Settings"),
+      k(["o"], "Open the agent here"), k(["m"], "Next model for this feature (default, opus, sonnet…)"), k(["t"], "A shell here"), k(["1", "–", "4"], "Output, Changes, Preview, Files"), k(["[", "]"], "Previous / next feature"), k(["Delete"], "Remove this feature…"), k(["v"], "Overview"), k(["s"], "Settings"),
       k(["f"], "Full screen: only the work (Esc leaves)"), k([MOD, "Shift", "F"], "Full screen, also from a terminal"), k(["b"], "Show or hide the sidebar"),
       k(["Shift", "Enter"], "In a terminal: a new line (Claude Code, Codex)"), k([MOD, "+ / −"], "In a terminal: bigger / smaller text")),
   ], buttons: [{ label: "Got it", cls: "primary" }] });
@@ -2163,6 +2172,7 @@ document.addEventListener("keydown", (e) => {
     o: () => f && openAgent(f), m: () => f && cycleModel(f), t: () => body && openTerm({ kind: "shell", ...body }, f.key), P: () => body && act("feature/pin", body),
     1: () => current?.showTab?.("output"), 2: () => current?.showTab?.("changes"), 3: () => current?.showTab?.("preview"), 4: () => current?.showTab?.("files"),
     "[": () => step(-1), "]": () => step(1),
+    Delete: () => f && !f.main && removeFeatureDialog(f), Backspace: () => f && !f.main && removeFeatureDialog(f),
   };
   const anywhere = { f: () => setZen(), b: () => setSide() }; // with or without a repository
   if (anywhere[e.key]) { e.preventDefault(); anywhere[e.key](); return; }

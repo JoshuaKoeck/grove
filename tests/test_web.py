@@ -135,6 +135,15 @@ def test_a_feature_without_a_remote_stays_here(env, app):
     assert state["repo"]["remote"] == ""
     assert any(f["key"] == made["wt"] for f in state["repo"]["features"])
 
+    # removing it: commits only on its branch are counted, so the page keeps the branch for them
+    wt = next(f for f in state["repo"]["features"] if f["key"] == made["wt"])
+    assert c.post("feature/info", repo=rid, wt=wt["key"])["only_here"] == 0
+    for cmd in (["git", "commit", "-q", "--allow-empty", "-m", "one"], ["git", "commit", "-q", "--allow-empty", "-m", "two"]):
+        subprocess.run(cmd, cwd=wt["path"], check=True, capture_output=True)
+    assert c.post("feature/info", repo=rid, wt=wt["key"])["only_here"] == 2
+    subprocess.run(["git", "branch", "-q", "keep", wt["branch"]], cwd=env.root, check=True)  # on another branch too
+    assert c.post("feature/info", repo=rid, wt=wt["key"])["only_here"] == 0
+
 
 # ---------------------------------------------------------------- the queue, its output and changes
 

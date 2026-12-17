@@ -184,6 +184,11 @@ body.noside #side { display: none; }
 .item .glyph { width: 16px; text-align: center; color: var(--muted); flex: none; font: 13px var(--mono); display: grid; place-items: center; }
 .item > .dot, .item > .brl { margin: 0 4px; }
 .item.new { color: var(--muted); }
+.item.feat .x { display: none; flex: none; width: 22px; height: 22px; padding: 0; color: var(--faint); font-size: 12px; }
+.item.feat:hover .x, .item.feat .x:focus-visible { display: grid; place-items: center; }
+.item.feat:hover .meta { display: none; }  /* the ✕ takes its place */
+.item.feat .x:hover { color: var(--red); background: var(--line-hi); }
+@media (hover: none) { .item.feat.on .x { display: grid; place-items: center; } }  /* touch: on the open one */
 .item.new:hover { color: var(--fg); }
 .ad { margin: 8px; padding: 10px; border: 1px dashed var(--border-hi); background: var(--bg); }
 .ad h4 { margin: 0 0 4px; font-size: 12px; display: flex; align-items: center; gap: 6px; }

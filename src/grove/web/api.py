@@ -848,7 +848,7 @@ class Grove:
         c, w = self._c_w(body)
         s = git.status(w.path)
         return {"changed": s.changed, "ahead": s.ahead, "upstream": s.upstream, "running": c.store.runner_alive(w.path),
-                "remote": c.remote, "branch": w.branch}
+                "remote": c.remote, "branch": w.branch, "only_here": git.only_here(c.repo, w.branch)}
 
     def do_feature_rename(self, body: dict) -> dict:
         c, w = self._c_w(body)

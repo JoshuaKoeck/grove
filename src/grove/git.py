@@ -150,6 +150,19 @@ def remove_worktree(repo: Repo, wt: Worktree, force: bool, delete_branch: bool) 
         git("branch", "-D" if force else "-d", wt.branch, cwd=repo.root)
 
 
+def only_here(repo: Repo, branch: str) -> int:
+    """How many commits are on this branch and on no other branch or remote branch: deleting it loses them."""
+    if not branch:
+        return 0
+    try:
+        # --exclude with --branches takes the name without refs/heads/
+        out = git("rev-list", "--count", f"refs/heads/{branch}", "--not", f"--exclude={branch}",
+                  "--branches", "--remotes", cwd=repo.root)
+        return int(out.strip() or 0)
+    except (GitError, ValueError):
+        return 0
+
+
 @dataclass
 class Status:
     changed: int = 0
