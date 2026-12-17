@@ -11,7 +11,8 @@
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="logo" viewBox="0 0 20 20"><path fill="currentColor" shape-rendering="crispEdges" d="M8 0h4v1h-4zM6 1h8v1h-8zM6 2h8v1h-8zM5 3h10v1h-10zM5 4h10v1h-10zM5 5h10v1h-10zM5 6h10v1h-10zM16 6h2v1h-2zM2 7h3v1h-3zM6 7h8v1h-8zM15 7h4v1h-4zM1 8h4v1h-4zM6 8h8v1h-8zM15 8h5v1h-5zM0 9h6v1h-6zM8 9h4v1h-4zM14 9h6v1h-6zM0 10h8v1h-8zM12 10h8v1h-8zM0 11h8v1h-8zM12 11h8v1h-8zM0 12h8v1h-8zM9 12h2v1h-2zM13 12h6v1h-6zM1 13h6v1h-6zM9 13h2v1h-2zM14 13h4v1h-4zM2 14h4v1h-4zM9 14h2v1h-2zM9 15h2v1h-2zM15 15h2v1h-2zM3 16h2v1h-2zM9 16h2v1h-2zM15 16h2v1h-2zM3 17h2v1h-2zM9 17h2v1h-2zM15 17h2v1h-2zM3 18h2v1h-2zM9 18h2v1h-2zM15 18h2v1h-2zM3 19h2v1h-2zM9 19h2v1h-2zM15 19h2v1h-2z"/></symbol></svg>
 <header id="top">
-  <a id="brand" href="#" title="Overview"><svg class="mark"><use href="#logo"/></svg><span>grove</span></a>
+  <button id="side-toggle" class="ghost icon" title="Show or hide the sidebar (b)" aria-label="Toggle sidebar"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.7" y="2.2" width="12.6" height="11.6" rx="2"/><path d="M6 2.5v11"/></svg></button>
+  <a id="brand" href="#" title="Overview"><svg class="mark"><use href="#logo"/></svg><span>grove<i class="caret"></i></span></a>
   <div id="repo-pick"></div>
   <div id="top-mid"></div>
   <nav id="top-actions"></nav>
@@ -20,6 +21,8 @@
   <aside id="side"></aside>
   <main id="main"></main>
 </div>
+<footer id="status"></footer>
+<button id="zen-exit" class="small" title="Leave full screen (Esc or f)">⤡ Exit full screen</button>
 <div id="parking" hidden></div>
 <div id="toasts"></div>
 <div id="modal-root"></div>
