@@ -47,6 +47,7 @@ class Task:
     note: str = ""
     parent: str = ""  # for before/after-each and fix tasks: the task they belong to
     before: str = ""  # your task: the worktree when it started (git.snapshot), for the Changes tab
+    images: list[str] = field(default_factory=list)  # a prompt's attached images (paths in the state folder)
 
     @property
     def is_auto(self) -> bool:
@@ -57,6 +58,11 @@ class Task:
         if self.started is None:
             return None
         return (self.finished or time.time()) - self.started
+
+
+def image_name(path: str) -> str:
+    """An attached image's name as you'd know it: its file is <task>-<n>-<name>."""
+    return Path(path).name.split("-", 2)[-1]
 
 
 def title_of(text: str, limit: int = 80) -> str:
@@ -154,6 +160,12 @@ class Store:
         d = self.dir(wt_path) / "logs"
         d.mkdir(exist_ok=True)
         return d / f"{task_id}.log"
+
+    def attachments(self, wt_path: Path | str) -> Path:
+        """Where a feature's attached images are kept: grove's state folder, so no commit takes them along."""
+        d = self.dir(wt_path) / "attachments"
+        d.mkdir(exist_ok=True)
+        return d
 
     def runner_log(self, wt_path: Path | str) -> Path:
         return self.dir(wt_path) / "runner.log"

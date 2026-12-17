@@ -266,6 +266,18 @@ class _Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def _attachment(self, name: str, body: bytes) -> None:
+        """An image attached to a prompt. Sandboxed, so an SVG's scripts don't run as grove's page."""
+        self.send_response(200)
+        self.send_header("Content-Type", mimetypes.guess_type(name)[0] or "application/octet-stream")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "private, max-age=86400")
+        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
     def _json(self, data: object, code: int = 200) -> None:
         self._send(code, "application/json", json.dumps(data, default=str).encode())
 
@@ -289,6 +301,8 @@ class _Handler(BaseHTTPRequestHandler):
                     raise Problem("Send an object.")
                 return self._json(g.act(name, body))
             r, w = query.get("repo", ""), query.get("wt", "")
+            if name == "attachment":
+                return self._attachment(*g.attachment(r, w, query.get("task", ""), int(query.get("n") or 0)))
             if name == "state":
                 return self._json(g.state(r))
             if name == "log":

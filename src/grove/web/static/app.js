@@ -641,6 +641,7 @@ function taskRow(f, t, on, pick) {
   else if (t.started && t.finished) info.push(dur(t.started, t.finished));
   if (t.status === "failed" && t.exit_code !== null) info.push(`exit ${t.exit_code}`);
   if (t.note) info.push(t.note);
+  if (t.images?.length) info.push(`📎 ${plural(t.images.length, "image")}`);
   const op = (name, extra = {}) => (e) => { e.stopPropagation(); act("task/op", { repo: G.repo, wt: f.key, id: t.id, op: name, ...extra }); };
   const ops = h("div.ops");
   if (t.status === "pending") ops.append(h("button.ghost", { onclick: op("up"), title: "Earlier" }, "↑"), h("button.ghost", { onclick: op("down"), title: "Later" }, "↓"));
@@ -654,15 +655,43 @@ function taskRow(f, t, on, pick) {
     ops);
 }
 
+const IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml";
+const attachmentUrl = (wt, t, n) => "/api/attachment?" + new URLSearchParams({ repo: G.repo, wt, task: t.id, n });
+
 function makeComposer(wt) {
   let kind = localStorage.getItem("grove.kind") === "shell" ? "shell" : "prompt";
   const ta = h("textarea", { rows: 2, spellcheck: true });
   const seg = h("div.seg");
   const hint = h("span.hint");
   const addBtn = h("button.small.primary", { onclick: () => submit() }, "Add");
+  // images going along with the prompt: 📎, pasted, or dropped on the box
+  let pics = [];
+  const picker = h("input", { type: "file", accept: IMAGE_ACCEPT, multiple: true, hidden: true, onchange: () => { addPics(picker.files); picker.value = ""; } });
+  const clip = h("button.ghost.small.icon.clip", { onclick: () => picker.click(), title: "Attach images: a diagram, a screenshot (or paste or drop them here)" }, "📎");
+  const thumbs = h("div.thumbs");
+  function drawPics() {
+    thumbs.textContent = "";
+    thumbs.hidden = !pics.length;
+    pics.forEach((p, i) => thumbs.append(h("div.thumb", { title: p.name }, h("img", { src: p.data, alt: p.name }),
+      h("button.x", { onclick: () => { pics.splice(i, 1); drawPics(); }, title: "Leave it out" }, "✕"))));
+  }
+  function addPics(files) {
+    for (const file of files || []) {
+      if (!file.type.startsWith("image/")) { toast(`${file.name || "That"} isn't an image: only images can go along with a prompt.`, "warn"); continue; }
+      if (file.size > 15 * 1024 * 1024) { toast(`${file.name} is bigger than 15 MB.`, "warn"); continue; }
+      if (pics.length >= 10) { toast("At most 10 images for one prompt.", "warn"); break; }
+      if (kind !== "prompt") { kind = "prompt"; localStorage.setItem("grove.kind", kind); draw(); }
+      const name = file.name || `pasted-${pics.length + 1}.${(file.type.split("/")[1] || "png").replace("jpeg", "jpg").replace("svg+xml", "svg")}`;
+      const r = new FileReader();
+      r.onload = () => { pics.push({ name, data: r.result }); drawPics(); };
+      r.readAsDataURL(file);
+    }
+  }
   function draw() {
     ta.className = kind === "shell" ? "shell" : "";
-    ta.placeholder = kind === "prompt" ? "Tell the agent what to do next…" : "A command to run in the feature's folder, e.g. npm test";
+    ta.placeholder = kind === "prompt" ? "Tell the agent what to do next… (paste or drop images to attach them)" : "A command to run in the feature's folder, e.g. npm test";
+    clip.hidden = kind !== "prompt";
+    thumbs.classList.toggle("off", kind !== "prompt");
     seg.textContent = "";
     seg.append(h("button" + (kind === "prompt" ? ".on" : ""), { onclick: () => { kind = "prompt"; localStorage.setItem("grove.kind", kind); draw(); ta.focus(); }, title: "Sent to the agent" }, "✦ Prompt"),
       h("button" + (kind === "shell" ? ".on" : ""), { onclick: () => { kind = "shell"; localStorage.setItem("grove.kind", kind); draw(); ta.focus(); }, title: "Run in a shell" }, "$ Shell"));
@@ -671,24 +700,35 @@ function makeComposer(wt) {
   function grow() { ta.style.height = "auto"; ta.style.height = Math.min(260, ta.scrollHeight + 2) + "px"; }
   async function submit() {
     const text = ta.value.trim();
-    if (!text) return;
+    const images = kind === "prompt" ? pics : [];
+    if (!text && !images.length) return;
     addBtn.disabled = true;
     try {
-      await act("task/add", { repo: G.repo, wt, kind, text });
+      await act("task/add", { repo: G.repo, wt, kind, text, images });
       ta.value = "";
+      pics = []; drawPics();
       localStorage.removeItem("grove.draft." + wt);
       grow();
     } finally { addBtn.disabled = false; ta.focus(); }
   }
   ta.value = localStorage.getItem("grove.draft." + wt) || "";
   ta.addEventListener("input", () => { grow(); localStorage.setItem("grove.draft." + wt, ta.value); });
+  ta.addEventListener("paste", (e) => {
+    const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
+    if (files.length) { e.preventDefault(); addPics(files); }
+  });
   ta.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !e.altKey) { e.preventDefault(); submit(); }
     if (e.key === "Escape") ta.blur();
   });
   draw();
+  drawPics();
   setTimeout(grow);
-  return { el: h("div.box", ta, h("div.bar", seg, hint, addBtn)), focus: () => ta.focus(), destroy() {} };
+  const box = h("div.box", ta, thumbs, h("div.bar", seg, clip, picker, hint, addBtn));
+  box.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); box.classList.add("drop"); } });
+  box.addEventListener("dragleave", (e) => { if (!box.contains(e.relatedTarget)) box.classList.remove("drop"); });
+  box.addEventListener("drop", (e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); box.classList.remove("drop"); addPics(e.dataTransfer.files); });
+  return { el: box, focus: () => ta.focus(), destroy() {} };
 }
 
 /** One ask, a little at a time: a question's options are one click each, and several questions come one after the other. */
@@ -797,9 +837,10 @@ function menu(anchor, items) {
 
 function outputTab(wt, state) {
   const title = h("span.title.grow");
+  const pics = h("div.pics");
   const followBtn = h("button.small", { onclick: () => { state.pick = null; tab.update(feature(wt)); } }, "Follow the queue");
   const out = h("div.out");
-  const el = h("div.view", h("div.subbar", title, followBtn), out);
+  const el = h("div.view", h("div.subbar", title, followBtn), pics, out);
   let shown = null, offset = 0, busy = false, timer = null, dead = false;
   async function pump() {
     if (busy || dead || !shown) return;
@@ -838,6 +879,14 @@ function outputTab(wt, state) {
       title.textContent = "";
       if (t) title.append(h("span", t.title), h("span.muted", `  ${t.status}${t.status === "running" && t.started ? " · " + dur(t.started) : ""}`));
       else title.append(h("span.muted", "Nothing has run here yet."));
+      const picSig = t ? JSON.stringify([t.id, t.images]) : "";
+      if (pics.dataset.sig !== picSig) {
+        pics.dataset.sig = picSig;
+        pics.textContent = "";
+        (t?.images || []).forEach((name, n) => pics.append(h("a.thumb", { href: attachmentUrl(wt, t, n), target: "_blank", rel: "noopener", title: `${name}: open it full size` },
+          h("img", { src: attachmentUrl(wt, t, n), alt: name, loading: "lazy" }), h("span", name))));
+        pics.hidden = !pics.children.length;
+      }
       if (target !== shown) {
         shown = target; offset = 0; out.textContent = "";
         if (!target) out.append(h("div.empty", h("p", "What the agent says and does shows up here, as it works.")));

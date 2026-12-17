@@ -356,6 +356,42 @@ def test_a_log_line_as_text_has_no_colours():
     assert plain("\x1fsome **markdown**") == "some **markdown**"
 
 
+def test_a_prompt_takes_images_along_and_the_agent_is_told_where_they_are(env):
+    """An infrastructure diagram with the prompt: kept in grove's state folder (no commit takes it along),
+    its path in the prompt, and the agent allowed to read that folder (attach = ...)."""
+    script = env.root.parent / "argv_agent.py"
+    script.write_text("import sys; print('ARGS', repr(sys.argv[1:]))\n")
+    py, agent = Path(sys.executable).as_posix(), script.as_posix()
+    cfg = env.config / "config.toml"
+    cfg.write_text(cfg.read_text() + textwrap.dedent(f"""
+        [agents.argv]
+        label = "Argv"
+        run = "'{py}' '{agent}' {{prompt}}"
+        attach = "--add-dir {{dir}}"
+        """))
+    repo = git.find_repo(env.root)
+    settings = config.load_settings()
+    assert settings.agents["claude"].attach_argv("/x") == ["--add-dir", "/x"]  # grove's own default
+    path = actions.create_worktree(repo, settings, "infra", base="main", agent="argv")
+    store = Store(repo.state_root)
+    png = b"\x89PNG\r\n\x1a\n" + b"\0" * 32
+    task = actions.add_task(repo, settings, path, "prompt", "Make it look like this", start=False,
+                            images=[("Infra Diagram.png", png)])
+    [img] = task.images
+    assert Path(img).read_bytes() == png and Path(img).parent == store.attachments(path)
+    assert not Path(img).is_relative_to(path)  # outside the worktree: a commit task can't pick it up
+    runner.run(repo.root, path)
+    log = store.log_path(path, task.id).read_text(encoding="utf-8")
+    assert "📎 Infra-Diagram.png\n" in log
+    args = log.split("ARGS ", 1)[1]
+    assert "Make it look like this" in args and img.replace("\\", "\\\\") in args
+    assert f"'--add-dir', {str(Path(img).parent)!r}" in args
+
+    with pytest.raises(ValueError):  # only images
+        actions.add_task(repo, settings, path, "prompt", "x", start=False, images=[("notes.txt", b"hi")])
+    assert actions.remove_task(store, path, task.id) and not Path(img).exists()  # the image goes with its task
+
+
 def test_a_feature_runs_on_the_model_you_picked(env):
     """The Model toggle: the agent's own default until you pick one, then its CLI is told (model = ...)."""
     script = env.root.parent / "argv_agent.py"

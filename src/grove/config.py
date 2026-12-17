@@ -52,12 +52,17 @@ class Agent:
     read_only: str = ""  # what {access} becomes to look without changing anything (✨ Recommend)
     models: list[str] = field(default_factory=list)  # the choices a feature's Model toggle offers
     model: str = ""  # how the agent's CLI takes one: "--model {model}"
+    attach: str = ""  # lets it read a prompt's attached images: "--add-dir {dir}" ({dir}: the folder they're in)
 
     def model_argv(self, model: str) -> list[str]:
         """The arguments for this model: none for the agent's own default, or a model it doesn't offer."""
         if not model or model not in self.models or "{model}" not in self.model:
             return []
         return [model if p == "{model}" else p for p in shlex.split(self.model)]
+
+    def attach_argv(self, folder: str) -> list[str]:
+        """The arguments that let it read the attached images' folder (none: it reads where it likes)."""
+        return [folder if p == "{dir}" else p for p in shlex.split(self.attach)]
 
     @property
     def has_access(self) -> bool:
@@ -313,6 +318,7 @@ def load_settings(user_config: bool = True) -> Settings:
             read_only=str(a.get("access_read", "")),
             models=[str(m) for m in a.get("models", []) if str(m).strip()],
             model=str(a.get("model", "")),
+            attach=str(a.get("attach", "")),
         )
     if not agents:
         raise ConfigError("no agents configured")
