@@ -36,7 +36,7 @@ from ..store import key_for
 
 PREFIX = "/_grove"
 KEY_COOKIE = "grove_pkey"
-APP_COOKIE = "grove_key"  # grove's app's (on localhost every port shares cookies): never passed on
+APP_COOKIE = "grove_key"  # grove's app's, + "_<its port>" (on localhost every port shares cookies): never passed on
 PORT_COOKIE = "grove_port"
 IMAGES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif", ".bmp", ".ico"}
 VIDEOS = {".mp4", ".webm", ".mov", ".ogg"}
@@ -511,7 +511,9 @@ class _Handler(BaseHTTPRequestHandler):
             if lk in ("x-forwarded-host", "x-forwarded-proto", "x-forwarded-port"):
                 continue  # the app is at localhost, as far as it knows (frameworks check Origin against it)
             if lk == "cookie":
-                v = "; ".join(f"{a}={b}" for a, b in _cookies(v).items() if a not in (KEY_COOKIE, APP_COOKIE, PORT_COOKIE))
+                # this grove's own are kept back; another grove's (one you're previewing) goes through
+                mine = {KEY_COOKIE, APP_COOKIE, PORT_COOKIE} | {f"{APP_COOKIE}_{p}" for p in self.preview.own_ports()}
+                v = "; ".join(f"{a}={b}" for a, b in _cookies(v).items() if a not in mine)
                 if not v:
                     continue
             if lk in ("origin", "referer"):

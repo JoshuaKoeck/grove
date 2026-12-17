@@ -172,14 +172,16 @@ def test_a_dev_server_through_the_preview(app):
         for own in (app.port, port):  # grove's own ports: never
             assert get(port, f"/_grove/go?port={own}", pkey(app))[0] == 400
 
-        cookie = f"{pkey(app)}; grove_key={app.key}; {preview.PORT_COOKIE}={devport}; theirs=2"
+        # this grove's key cookies stay here; another grove's (a grove you're previewing) goes along
+        cookie = (f"{pkey(app)}; grove_key={app.key}; grove_key_{app.port}={app.key}; {preview.PORT_COOKIE}={devport}; "
+                  f"grove_key_{devport}=its; theirs=2")
         status, hdrs, body = get(port, "/app?x=1", cookie,
                                  "Origin: https://grove-x--7301.example.com\r\nX-Forwarded-Host: grove-x--7301.example.com\r\n")
         seen = json.loads(body)
         assert status == 200 and seen["path"] == "/app?x=1"
         assert seen["headers"]["Host"] == f"localhost:{devport}"
         assert seen["headers"]["Origin"] == f"http://localhost:{devport}"
-        assert seen["headers"]["Cookie"] == "theirs=2"  # grove's own stay with grove
+        assert seen["headers"]["Cookie"] == f"grove_key_{devport}=its; theirs=2"  # grove's own stay with grove
         assert "X-Forwarded-Host" not in seen["headers"]
         assert "x-frame-options" not in hdrs and hdrs["content-security-policy"] == ["default-src 'self'"]
         assert hdrs["set-cookie"] == ["sid=1; Path=/"] and "Cookie" in hdrs["vary"][0]

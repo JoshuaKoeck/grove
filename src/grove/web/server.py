@@ -34,7 +34,18 @@ from .. import compat, config
 from . import preview, ws
 from .api import Grove, Problem
 
-KEY_COOKIE = "grove_key"
+KEY_COOKIE = "grove_key"  # + "_<port>": on localhost cookies don't keep to a port, so each grove has its own
+
+
+def key_cookie(port: int) -> str:
+    return f"{KEY_COOKIE}_{port}"
+
+
+def _key_given(value: str) -> str:
+    """?k= is the key, or (pasted on the page that asks for it) grove's whole link."""
+    if "k=" in value:
+        return (parse_qs(urlsplit(value.strip()).query).get("k") or [""])[0]
+    return value.strip()
 TRIES = 20
 STATIC = {"app.js": "application/javascript", "app.css": "text/css", "favicon.svg": "image/svg+xml"}
 
@@ -220,21 +231,30 @@ class _Handler(BaseHTTPRequestHandler):
         query = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/api/ping":
             return self._send(200, "text/plain", b"grove")
-        given = query.get("k", "")
+        given = _key_given(query.get("k", ""))
         if u.path == "/" and given and secrets.compare_digest(given, self.app.key):
             self.send_response(302)
             self.send_header("Location", "/")
             self.send_header("Content-Length", "0")
             self.send_header("Cache-Control", "no-store")
             secure = "; Secure" if self.headers.get("X-Forwarded-Proto", "") == "https" else ""
-            self.send_header("Set-Cookie", f"{KEY_COOKIE}={self.app.key}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax{secure}")
+            self.send_header("Set-Cookie", f"{key_cookie(self.app.port)}={self.app.key}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax{secure}")
             self.end_headers()
             return
-        if not secrets.compare_digest(_cookies(self.headers.get("Cookie", "")).get(KEY_COOKIE, ""), self.app.key):
+        cookies = _cookies(self.headers.get("Cookie", ""))
+        # grove_key: what groves before grove_key_<port> set; still good when it holds this grove's key
+        if not any(secrets.compare_digest(cookies.get(name, ""), self.app.key) for name in (key_cookie(self.app.port), KEY_COOKIE)):
+            wrong = given and u.path == "/"
             return self._send(403, "text/html; charset=utf-8", preview._message(
                 "Open grove with its link",
-                "grove printed a link when it started: open that one. (It has a key in it, so only you get in.) "
-                "<br><br><code>grove url</code> prints it again."))
+                ("That isn't this grove's key. " if wrong else "")
+                + "grove printed a link when it started: open that one, or paste it here. "
+                "(It has a key in it, so only you get in.)"
+                '<form action="/" method="get" style="display:flex;gap:6px;margin:14px 0">'
+                '<input name="k" placeholder="http://localhost:7300/?k=…" autofocus required '
+                'style="flex:1;min-width:0;font:13px ui-monospace,monospace;padding:6px 8px;background:#0D1017;color:#D6DAE4;border:1px solid #39414F">'
+                '<button style="font:600 13px system-ui;padding:6px 12px;background:#7AA2FF;color:#0D1017;border:0;cursor:pointer">Open</button></form>'
+                "<code>grove url</code> prints it again."))
         if u.path in ("/", "/index.html"):
             return self._send(200, "text/html; charset=utf-8", _asset("index.html") or b"", cache="no-cache")
         if u.path.startswith("/static/"):

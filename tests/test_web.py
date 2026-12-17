@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
@@ -51,9 +52,17 @@ def test_the_key_and_the_page(app):
 
     status, hdrs, _ = anon.request("GET", f"/?k={app.key}")
     assert status == 302 and hdrs["location"] == ["/"]
-    assert any(c.startswith(f"grove_key={app.key};") and "HttpOnly" in c and "SameSite=Lax" in c
-               for c in hdrs["set-cookie"])
-    assert anon.request("GET", "/?k=wrong")[0] == 403
+    assert any(c.startswith(f"grove_key_{app.port}={app.key};") and "HttpOnly" in c and "SameSite=Lax" in c
+               for c in hdrs["set-cookie"])  # its own name: two groves on localhost don't sign each other out
+    status, _, body = anon.request("GET", "/?k=wrong")
+    assert status == 403 and b"isn't this grove's key" in body and b'<form action="/"' in body
+    link = quote(f"http://localhost:{app.port}/?k={app.key}")  # the whole link, pasted on that page
+    assert anon.request("GET", f"/?k={link}")[0] == 302
+    old = Client(app, cookie=False)
+    old.cookie = f"grove_key={app.key}"  # set by a grove before the cookie had the port in its name
+    assert old.request("GET", "/")[0] == 200
+    old.cookie = f"grove_key_{app.port + 2}={app.key}"  # another grove's cookie isn't this one's
+    assert old.request("GET", "/")[0] == 403
 
     c = Client(app)
     status, _, body = c.request("GET", "/")
