@@ -605,11 +605,14 @@ class Grove:
         folder = w.path if w else c.repo.root
         if alf.cli() is None:
             return {"state": "install", "folder": str(folder)}
-        if alf.signed_in() is False:
+        signed_in, acct = alf.whoami()
+        if signed_in is False:
             return {"state": "login", "folder": str(folder)}
+        acct = acct or alf.Account()
+        account = {"email": acct.email, "org": acct.org_label()}  # what alf uses when alf.toml names none
         cfgs = alf.configs(folder)
         if not cfgs:
-            return {"state": "launch", "folder": str(folder), "label": folder.name}
+            return {"state": "launch", "folder": str(folder), "label": folder.name, "account": account}
         missing = alf.missing_projects(cfgs)
         branch = git.current_branch(folder) or "preview"
 
@@ -623,7 +626,9 @@ class Grove:
             "state": "deploy",
             "folder": str(folder),
             "main": w is None or w.is_main,
+            "account": account,
             "configs": [{"project": cf.project or "?", "where": where(cf), "missing": cf.path in missing,
+                         "org": acct.org_label(cf.organization), "org_from_toml": bool(cf.organization),
                          "dashboard": alf.dashboard_url(cf)} for cf in cfgs],
             "modes": [{"key": k, "title": t, "help": h} for k, (t, h) in alf.MODES.items()],
             "preview_name": git.slugify(branch.split("/")[-1])[:30] or "preview",
@@ -1092,13 +1097,15 @@ class Grove:
                 name = str(body.get("preview") or "preview").strip()
                 argv = alf.deploy_argv(mode, str(body.get("message") or ""), name)
                 what = {"live": "", "plan": " (plan)", "candidate": " (candidate)", "preview": f" (preview {name})"}[mode]
-                label = f"alf deploy · {cf.project or cf.folder.name}{what}"
+                where = f"{cf.organization}/" if cf.organization else ""
+                label = f"alf deploy · {where}{cf.project or cf.folder.name}{what}"
 
             def deployed(term, code: int) -> None:
                 if code and alf.MISSING in term.text(20000):
                     cfg = next((x for x in alf.configs(cfg_folder) if x.folder == cfg_folder), None)
                     name = cfg.project if cfg and cfg.project else "This project"
-                    self.notice(f"{name} isn't on Alf anymore: it was deleted, or alf.toml names another organization.",
+                    org = cfg.organization if cfg and cfg.organization else "Your organization"
+                    self.notice(f"{org} has no project {name} on Alf: it was deleted, or alf.toml names another organization.",
                                 "warn", action={"label": "Create it again", "call": "term/open",
                                                 "args": {"kind": "launch", "repo": c.id, "wt": body.get("wt") or "",
                                                          "config_folder": str(cfg_folder)}})

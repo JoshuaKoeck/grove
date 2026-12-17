@@ -54,6 +54,12 @@ def env(tmp_path, monkeypatch):
     )
     (cfg / "tasks.toml").write_text("")
     monkeypatch.setenv("GROVE_CONFIG_DIR", str(cfg))
+    # Not on an Alf computer, even when the tests run on one: else each server shares its ports
+    # there for real (`computer share`), and its links change under the test.
+    from grove.web import preview
+
+    monkeypatch.setattr(preview, "on_alf", lambda: False)
+    monkeypatch.delenv("GROVE_ON_ALF", raising=False)
 
     repo = tmp_path / "proj"
     repo.mkdir()
@@ -77,15 +83,12 @@ def env(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def app(env, monkeypatch):
+def app(env):
     """grove's server on free ports, with the test repo added."""
     with open(env.config / "config.toml", "a") as f:
         f.write("\ncheck_updates = false\n")
-    from grove.web import api, preview, server
+    from grove.web import api, server
 
-    # run on an Alf computer, the server would share its ports there (a public link, kept after the
-    # test) and change its links mid-test: a test's server stays on this computer
-    monkeypatch.setattr(preview, "on_alf", lambda: False)
     api.register(env.root)
     for _ in range(20):
         s = server.Server("127.0.0.1", random.randrange(20000, 60000, 2))

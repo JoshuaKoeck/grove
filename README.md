@@ -134,7 +134,7 @@ Previews come from a second port (the app's plus one, 7301 by default), with a k
 
 ## Deploy to Alf
 
-**Deploy** in the top bar deploys the feature on screen (or the main checkout): its branch, with uncommitted changes. grove finds the app's `alf.toml` (asking which, if there are several) and runs `alf deploy` in a terminal in the page, so you see the build and can answer alf's questions.
+**Deploy** in the top bar deploys the feature on screen (or the main checkout): its branch, with uncommitted changes. grove finds the app's `alf.toml` (asking which, if there are several) and runs `alf deploy` in a terminal in the page, so you see the build and can answer alf's questions. The dialog says where it goes before you deploy: the project, its organization (the one `alf.toml` names, else the one alf uses, which `alf use <org>` changes) and who alf is signed in as. Launching says which organization the new project goes in.
 
 - **Live**: build it and put it live.
 - **Candidate**: start the new version beside the live one (`--candidate`). Try it, then promote or discard it in the dashboard (**Dashboard ↗**).
@@ -207,7 +207,7 @@ If a task fails, grove does what its **If it fails** setting says:
 
 grove tells you when a queue finishes, stops on a failure, or the agent needs you: in the page, and as a notification from your browser while the tab is in the background (Settings asks for its OK).
 
-The **Output** tab shows what the agent does as it goes. Claude Code's own text (headings, lists, `code`, code blocks, tables) shows as Markdown; its tool calls and commands stay as they are. Codex and OpenCode print their own output, which grove shows unchanged.
+The **Output** tab shows what the agent does as it goes. Claude Code's own text (headings, lists, `code`, code blocks, tables) shows as Markdown. Each tool call is a line (the tool in bold, its command or file), with what came back right under it: its first lines, then how many more, and errors in red. Calls made side by side are shown one after the other, each with its own result. Reads and edits say how many lines, and the to-do list shows as a checklist. Codex and OpenCode print their own output, which grove shows unchanged.
 
 ## When the agent needs you
 
@@ -295,7 +295,7 @@ src/grove/
   tools.py        the CLIs grove runs: found, installed, signed in
   runner.py       background queue runner (one detached process per feature)
   actions.py      making and removing features, and the queue's operations, independent of the page
-  formatters.py   readable output for Claude's stream-json (its text marked as Markdown)
+  formatters.py   readable output for Claude's stream-json (its text marked as Markdown, its tool calls styled)
   recommend.py    ✨ the agent suggests default tasks and settings; you apply them
   ci.py           grove ci-wait
 tests/            queue logic, the background runner, the server and its API, terminals and previews

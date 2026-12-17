@@ -456,6 +456,9 @@ body.zen .changes-view.full { top: 0; }
 .dlg .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .dlg .note { font: 11.5px/1.5 var(--mono); color: var(--muted); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r); padding: 8px 10px; }
 .dlg .note b { color: var(--fg); font-weight: 500; }
+.dlg .alf-target { display: grid; grid-template-columns: max-content auto 1fr; gap: 4px 12px; align-items: baseline; }
+.dlg .alf-target > div { display: contents; }
+.dlg .alf-target small { font: 11px/1.4 var(--sans); }
 .dlg .warn { color: var(--amber); background: var(--amber-bg); border: 1px solid #5A4520; border-radius: var(--r); padding: 8px 10px; font-size: 12.5px; }
 .dlg .err { color: var(--red); font-size: 12.5px; animation: shake .35s; }
 @keyframes shake { 20%, 60% { transform: translateX(-3px); } 40%, 80% { transform: translateX(3px); } }

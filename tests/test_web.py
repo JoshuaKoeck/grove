@@ -283,11 +283,11 @@ def test_a_terminal_in_the_page(env, app):
     assert s.status == 101
     op, hello = s.recv()
     assert op == 1 and json.loads(hello)["hello"]["id"] == tid
-    s.send("0" + ("echo $((40+2))-$TERM; tput cols\r" if os.name != "nt" else "echo 42-ok\r"))
+    s.send("0" + ("echo $((40+2))-$TERM-start=$GROVE_START; tput cols\r" if os.name != "nt" else "echo 42-ok\r"))
     out = s.until(b"42-")
     if os.name != "nt":
         out += s.until(b"77")
-        assert b"42-xterm-256color" in out
+        assert b"42-xterm-256color-start=0" in out  # and no Alf login hook (GROVE_START=0)
         s.send("1" + json.dumps({"rows": 30, "cols": 91}))
         time.sleep(0.2)
         s.send("0tput cols\r")

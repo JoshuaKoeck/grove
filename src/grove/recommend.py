@@ -327,7 +327,7 @@ class Asking:
             return [], [], f"Couldn't start {agent.label}: {e}"
         if stdin_text is not None:
             threading.Thread(target=self._feed, args=(stdin_text,), daemon=True).start()
-        formatter = make_formatter(agent.output)
+        formatter = make_formatter(agent.output, self.repo.root)
         answer = ""
         assert self.proc.stdout is not None
         for line in self.proc.stdout:

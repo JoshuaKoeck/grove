@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -73,18 +74,54 @@ def install_argv() -> list[str]:
     return ["sh", "-c", f"{{ {fetch}; }} | sh -s {login}"]  # the script runs `smartalfred login` once it's in
 
 
-def signed_in() -> bool | None:
-    """Is the CLI signed in on this computer? None when it can't tell (no CLI, offline, slow)."""
+@dataclass
+class Account:
+    """Who alf is signed in as, and the organization it uses when alf.toml names none."""
+
+    email: str = ""
+    org: str = ""  # its name: Root
+    org_slug: str = ""  # root
+
+    def org_label(self, slug: str = "") -> str:
+        """An organization as people know it: "Root (root)" for this one, else the slug as written."""
+        if slug and slug not in (self.org_slug, self.org):
+            return slug
+        if self.org and self.org_slug and self.org != self.org_slug:
+            return f"{self.org} ({self.org_slug})"
+        return self.org or self.org_slug or slug
+
+
+def parse_whoami(text: str) -> Account:
+    """`alf whoami`'s lines: "Signed in as  you@example.com (You)", "Organization  Root (root), as owner".
+    (Its --json leaves out which organization is in use.)"""
+    acct = Account()
+    for line in text.splitlines():
+        key, _, rest = line.strip().partition("  ")
+        rest = rest.strip()
+        if key == "Signed in as":
+            acct.email = rest.split(" (")[0]
+        elif key == "Organization":
+            m = re.match(r"(.+?) \(([^()]+)\)", rest)
+            acct.org, acct.org_slug = (m[1], m[2]) if m else (rest.split(",")[0], "")
+    return acct
+
+
+def whoami() -> tuple[bool | None, Account | None]:
+    """Is the CLI signed in on this computer, and as whom? None when it can't tell (no CLI, offline, slow)."""
     exe = cli()
     if not exe:
-        return None
+        return None, None
     try:
         r = subprocess.run([exe, "whoami"], capture_output=True, text=True, timeout=15)
     except (OSError, subprocess.TimeoutExpired):
-        return None
+        return None, None
     if r.returncode == 0:
-        return True
-    return False if "not signed in" in (r.stdout + r.stderr).lower() else None
+        return True, parse_whoami(r.stdout)
+    return (False if "not signed in" in (r.stdout + r.stderr).lower() else None), None
+
+
+def signed_in() -> bool | None:
+    return whoami()[0]
 
 
 @dataclass

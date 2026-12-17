@@ -234,7 +234,7 @@ def execute(
         if agent.grove_prompts:
             extra = approvals.claude_args(repo.root, wt_path, task.id)
         argv = compat.resolve_exe(build_argv(template, task.text, access=access)) + extra
-        formatter = make_formatter(agent.output)
+        formatter = make_formatter(agent.output, wt_path)
         header = f"▶ {agent.label}{' (continuing conversation)' if st.session else ''}\n{task.text}\n"
         if compat.is_batch_file(argv[0]):
             # cmd.exe would interpret & | < > in the prompt: send it on stdin instead
