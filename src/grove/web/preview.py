@@ -194,16 +194,32 @@ def alf_unshare(port: int) -> bool:
 
 class IdlePorts:
     """Shared ports nothing listens on: due to be closed once they've stayed that way for `wait`
-    seconds, so a dev server that restarts keeps its address."""
+    seconds, so a dev server that restarts keeps its address. What grove asked Alf to close is
+    checked on the next look: gone is closed; still shared, Alf didn't (asked again after `retry`)."""
 
-    def __init__(self, wait: float = 600):
-        self.wait = wait
+    def __init__(self, wait: float = 600, retry: float = 3600):
+        self.wait, self.retry = wait, retry
         self.since: dict[int, float] = {}  # port -> when it was first seen with nothing on it
+        self.asked: dict[int, float] = {}  # port -> when grove last asked Alf to close it
+        self.told: set[int] = set()  # ports Alf didn't close that grove has said so about
 
-    def due(self, ports: list[dict], keep: set[int], now: float) -> list[int]:
+    def look(self, ports: list[dict], keep: set[int], now: float) -> dict[str, list[int]]:
+        """{"close": due now, "closed": closed since the last look, "stuck": asked, still shared,
+        not said yet}."""
+        shared = {p["port"] for p in ports if p["url"]}
         idle = {p["port"] for p in ports if p["idle"] and p["port"] not in keep}
         self.since = {p: self.since.get(p, now) for p in idle}
-        return sorted(p for p, t in self.since.items() if now - t >= self.wait)
+        closed = sorted(p for p in self.asked if p not in shared)
+        self.asked = {p: t for p, t in self.asked.items() if p in idle}  # in use again: not ours to close
+        self.told &= set(self.asked)
+        stuck = sorted(p for p in self.asked if p not in self.told)
+        self.told |= set(stuck)
+        close = sorted(p for p, t in self.since.items()
+                       if now - t >= self.wait and now - self.asked.get(p, -self.retry) >= self.retry)
+        return {"close": close, "closed": closed, "stuck": stuck}
+
+    def asking(self, ports: list[int], now: float) -> None:
+        self.asked.update(dict.fromkeys(ports, now))
 
 
 def alf_share(port: int) -> str:

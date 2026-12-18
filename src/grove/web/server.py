@@ -35,6 +35,7 @@ from . import preview, ws
 from .api import Grove, Problem
 
 IDLE_PORT_WAIT = 600  # seconds a shared port has nothing on it before grove closes it (on Alf)
+PORT_LOOK_EVERY = 60  # seconds between looks at the computer's ports
 
 KEY_COOKIE = "grove_key"  # + "_<port>": on localhost cookies don't keep to a port, so each grove has its own
 
@@ -170,15 +171,22 @@ class Server:
             if self.grove.settings().close_unused_ports:
                 ports = preview.alf_ports()
                 if ports is not None:
-                    closed = [p for p in idle.due(ports, self.own_ports(), time.time()) if preview.alf_unshare(p)]
-                    if closed:
-                        shown = ", ".join(map(str, closed[:8])) + (f" and {len(closed) - 8} more" if len(closed) > 8 else "")
-                        self.grove.notice(f"Closed {len(closed)} port{'s' if len(closed) > 1 else ''} on this Alf computer that "
-                                          f"nothing had listened on for {IDLE_PORT_WAIT // 60} minutes: {shown}.")
-            for _ in range(60):  # every minute
+                    seen = idle.look(ports, self.own_ports(), time.time())
+                    if seen["closed"]:
+                        self.grove.notice(f"Closed {_ports(seen['closed'])} on this Alf computer that nothing had "
+                                          f"listened on for {IDLE_PORT_WAIT // 60} minutes.")
+                    if seen["stuck"]:
+                        still = "they're" if len(seen["stuck"]) > 1 else "it's"
+                        self.grove.notice(f"Alf didn't close {_ports(seen['stuck'])} that nothing listens on: `computer "
+                                          f"unshare` said it would, and {still} still shared. grove tries again every hour.", "warn")
+                    for p in seen["close"]:
+                        preview.alf_unshare(p)  # whether it worked shows on the next look
+                    idle.asking(seen["close"], time.time())
+            end = time.time() + PORT_LOOK_EVERY
+            while time.time() < end:
                 if self.grove.closing:
                     return
-                time.sleep(1)
+                time.sleep(min(1, PORT_LOOK_EVERY))
 
     def _links(self) -> None:
         write_info({"pid": os.getpid(), "port": self.port, "preview_port": self.preview.port, "key": self.key,
@@ -214,6 +222,12 @@ class Server:
             self._server.server_close()
         self.preview.stop()
         update.restart()
+
+
+def _ports(ports: list[int]) -> str:
+    """"3 ports (5173, 8080, 9000)", the first 8 of them."""
+    shown = ", ".join(map(str, ports[:8])) + (f" and {len(ports) - 8} more" if len(ports) > 8 else "")
+    return f"{len(ports)} port{'s' if len(ports) > 1 else ''} ({shown})"
 
 
 def _cookies(header: str) -> dict[str, str]:

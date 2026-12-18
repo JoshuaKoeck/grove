@@ -298,50 +298,88 @@ def test_reads_what_computer_ports_says():
 
 
 def test_a_port_closes_once_nothing_has_listened_on_it_for_a_while():
-    idle = preview.IdlePorts(wait=600)
+    idle = preview.IdlePorts(wait=600, retry=3600)
     gone = lambda *ports: [{"port": p, "url": "https://x", "idle": True} for p in ports]  # noqa: E731
     busy = lambda p: {"port": p, "url": "https://x", "idle": False}  # noqa: E731
-    assert idle.due(gone(23406, 7300), keep={7300, 7301}, now=0) == []
-    assert idle.due(gone(23406, 7300), keep={7300, 7301}, now=599) == []
-    assert idle.due(gone(23406, 7300), keep={7300, 7301}, now=600) == [23406]  # never grove's own
+    close = lambda ports, now, keep=frozenset({7300, 7301}): idle.look(ports, set(keep), now)["close"]  # noqa: E731
+    assert close(gone(23406, 7300), 0) == []
+    assert close(gone(23406, 7300), 599) == []
+    assert close(gone(23406, 7300), 600) == [23406]  # never grove's own
     # a dev server that comes back in time keeps its address, and the wait starts over when it goes
-    assert idle.due([busy(5173)], keep=set(), now=0) == []
-    assert idle.due(gone(5173), keep=set(), now=100) == []
-    assert idle.due([busy(5173)], keep=set(), now=500) == []
-    assert idle.due(gone(5173), keep=set(), now=900) == []
-    assert idle.due(gone(5173), keep=set(), now=1500) == [5173]
+    assert close([busy(5173)], 0) == []
+    assert close(gone(5173), 100) == []
+    assert close([busy(5173)], 500) == []
+    assert close(gone(5173), 900) == []
+    assert close(gone(5173), 1500) == [5173]
 
 
-def fake_computer(folder, ports: str):
+def test_what_alf_closed_and_what_it_didnt():
+    idle = preview.IdlePorts(wait=0, retry=3600)
+    gone = lambda *ports: [{"port": p, "url": "https://x", "idle": True} for p in ports]  # noqa: E731
+    assert idle.look(gone(1, 2), set(), 0) == {"close": [1, 2], "closed": [], "stuck": []}
+    idle.asking([1, 2], 0)
+    # a minute on: 1 is gone, 2 is still shared. Said once, and asked again only after an hour
+    assert idle.look(gone(2), set(), 60) == {"close": [], "closed": [1], "stuck": [2]}
+    assert idle.look(gone(2), set(), 120) == {"close": [], "closed": [], "stuck": []}
+    assert idle.look(gone(2), set(), 3600) == {"close": [2], "closed": [], "stuck": []}
+    idle.asking([2], 3600)
+    assert idle.look([], set(), 3660) == {"close": [], "closed": [2], "stuck": []}  # closed at last
+    # a port that's in use again isn't grove's to close, nor to say anything about
+    idle.asking([3], 3660)
+    assert idle.look([{"port": 3, "url": "https://x", "idle": False}], set(), 3720) == {"close": [], "closed": [], "stuck": []}
+
+
+def fake_computer(folder, ports: str, stuck: str = ""):
     """A stand-in for Alf's `computer` CLI (in a folder named smartalfred, as on a computer): prints
-    `ports`, and writes down what it's asked to unshare."""
+    `ports`, writes down what it's asked to unshare and takes it off the list, except the ports in
+    `stuck`, which stay shared (as when Alf doesn't close them)."""
     bin_dir = folder / "smartalfred"
     bin_dir.mkdir()
     (bin_dir / "ports.txt").write_text(ports)
+    (bin_dir / "stuck.txt").write_text(stuck + "\n")
     exe = bin_dir / "computer"
-    exe.write_text(f'#!/bin/sh\nif [ "$1" = ports ]; then cat "{bin_dir}/ports.txt"; '
-                   f'elif [ "$1" = unshare ]; then echo "$2" >> "{bin_dir}/unshared"; fi\n')
+    exe.write_text(f'''#!/bin/sh
+cd "{bin_dir}"
+if [ "$1" = ports ]; then cat ports.txt
+elif [ "$1" = unshare ]; then
+  echo "$2" >> unshared
+  grep -qx "$2" stuck.txt || {{ grep -v "^$2 " ports.txt > ports.new; mv ports.new ports.txt; }}
+  echo "Port $2 stops being shared within about 15 seconds."
+fi
+''')
     exe.chmod(0o755)
     return bin_dir
+
+
+def wait_for(check, seconds=5):
+    for _ in range(int(seconds / 0.05)):
+        if check():
+            return True
+        threading.Event().wait(0.05)
+    return False
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Alf computers are Linux")
 def test_grove_closes_unused_ports_on_an_alf_computer(app, tmp_path, monkeypatch):
     from grove.web import server
 
-    bin_dir = fake_computer(tmp_path, PORTS.replace("7300 ", f"{app.port} ").replace("7301 ", f"{app.preview.port} "))
+    bin_dir = fake_computer(tmp_path, PORTS.replace("7300 ", f"{app.port} ").replace("7301 ", f"{app.preview.port} "),
+                            stuck="23407")
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setattr(server, "IDLE_PORT_WAIT", 0)
+    monkeypatch.setattr(server, "PORT_LOOK_EVERY", 0.1)
     assert preview.alf_shared(5173) == "https://grove-grove-root--5173.smartalfred.com"
 
     threading.Thread(target=app.close_unused_ports, daemon=True).start()
+    said = lambda: [n.text for n in app.grove.notices]  # noqa: E731
+    assert wait_for(lambda: any("Alf didn't close" in t for t in said()))
+    threading.Event().wait(0.5)  # a few more looks: nothing new to say, and 23407 isn't asked again yet
     unshared = bin_dir / "unshared"
-    for _ in range(100):
-        if unshared.exists() and len(unshared.read_text().split()) >= 2:
-            break
-        threading.Event().wait(0.05)
     assert unshared.read_text().split() == ["23406", "23407"]  # not grove's own, not the dev server's
-    assert "Closed 2 ports on this Alf computer" in app.grove.notices[-1].text
+    assert [t for t in said() if "port" in t] == [
+        "Closed 1 port (23406) on this Alf computer that nothing had listened on for 0 minutes.",
+        "Alf didn't close 1 port (23407) that nothing listens on: `computer unshare` said it would, and "
+        "it's still shared. grove tries again every hour."]
 
     unshared.unlink()
     app.shared = True  # its own two were shared: stopping grove closes them
