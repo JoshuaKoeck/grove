@@ -189,6 +189,8 @@ class Grove:
         self.asking: dict[str, Asking] = {}
         self.updates: list[update.Change] = []
         self._status: dict[Path, git.Status] = {}
+        self._commits: dict[Path, int] = {}  # a feature's commits since its base
+        self._images: dict[Path, int] = {}  # images changed lately (the Files tab)
         self._ports: dict[int, tuple[str, str]] = {}
         self._settings: tuple[object, config.Settings | None, str] = (None, None, "")
         self.links: dict = {}  # filled by the server: url, preview, shared…
@@ -366,6 +368,8 @@ class Grove:
         key = key_for(w.path)
         terms = {k: (t.id if (t := self.terms.by_key(f"{k}:{w.path}")) and (t.alive or k == "agent") else "")
                  for k in ("agent", "shell")}
+        shown = preview.load_shown(c.repo.state_root, w.path)
+        pages = sum(1 for i in shown if i.get("kind") == "page")
         return {
             "key": key,
             "path": str(w.path),
@@ -401,6 +405,10 @@ class Grove:
             "asks": [self._ask(a) for a in open_asks],
             "ports": preview.ports_in(w.path, self._ports, skip=0) if self._ports else [],
             "terms": terms,
+            # what the tabs beside the conversation have (they show once they have something)
+            "commits": self._commits.get(w.path, 0),
+            "pages": pages,
+            "files": len(shown) - pages + self._images.get(w.path, 0),
         }
 
     @staticmethod
@@ -447,7 +455,15 @@ class Grove:
                         for w in wts:
                             if w.path.exists():
                                 self._status[w.path] = git.status(w.path)
+                                if not w.is_main:
+                                    self._commits[w.path] = commits_since(w.path, c.store.load(w.path).base)
+                    if n % 8 == 0 and self.clients:
+                        for w in wts:
+                            if w.path.exists():
+                                self._images[w.path] = len(preview.recent_images(w.path))
                 parts.append(tuple(sorted((p, s.changed, s.ahead, s.behind) for p, s in self._status.items())))
+                parts.append(tuple(sorted(self._commits.items())))
+                parts.append(tuple(sorted(self._images.items())))
                 if n % 2 == 0 and self.clients:
                     own = self.own_ports()
                     self._ports = {p: v for p, v in preview.listening().items() if p not in own}
@@ -981,8 +997,9 @@ class Grove:
 
     def do_task_add(self, body: dict) -> dict:
         c, w = self._c_w(body)
-        kind = "shell" if body.get("kind") == "shell" else "prompt"
-        text = str(body.get("text", "")).strip()
+        kind, text = actions.task_from_text(str(body.get("text", "")))  # !npm test: a shell command
+        if body.get("kind") == "shell":
+            kind = "shell"
         images = _images(body.get("images")) if kind == "prompt" else []
         if not text and images:
             text = "Look at the attached image" + ("s." if len(images) > 1 else ".")
@@ -1358,6 +1375,14 @@ class Grove:
         nid = str(body.get("id", ""))
         self.notices = [n for n in self.notices if n.id != nid]
         return {}
+
+
+def commits_since(path: Path, base: str) -> int:
+    """How many commits the branch has that its base hasn't."""
+    if not base:
+        return 0
+    out = git.git("rev-list", "--count", f"{base}..HEAD", cwd=path, check=False).strip()
+    return int(out) if out.isdigit() else 0
 
 
 def _mtime(p: Path) -> int:

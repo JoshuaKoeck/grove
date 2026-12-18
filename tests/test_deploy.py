@@ -68,8 +68,8 @@ def fake_alf(folder, replies: dict[str, str]):
         exe = folder / "alf.cmd"
         exe.write_text(f'@"{sys.executable}" "{script}" %*\n')
     else:
-        exe = folder / "alf"
-        exe.write_text(f"#!{sys.executable}\n" + script.read_text())
+        exe = folder / "alf"  # through sh: a #! line can't hold a path with spaces in it
+        exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
         exe.chmod(0o755)
     return exe
 

@@ -221,13 +221,13 @@ body.zen #zen-exit.show { display: inline-flex; }
 .view-head .tools { margin-left: auto; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .view-head .tools select.compact { max-width: 140px; }
 /* wide enough: one line, the name gives way first */
-@media (min-width: 1280px) {
+@media (min-width: 1000px) {
   .view-head { flex-wrap: nowrap; }
   .view-head h1 { flex: none; max-width: 34%; }
   .view-head .pills { flex: 0 100 auto; min-width: 0; overflow: hidden; flex-wrap: nowrap; }
   .view-head .tools { flex: none; flex-wrap: nowrap; }
 }
-@media (max-width: 1279px) {
+@media (max-width: 999px) {
   .view-head .tools { margin-left: 0; flex-basis: 100%; gap: 3px; }
   .view-head .tools select.compact { max-width: 124px; }
   .seg.model .lbl { display: none; }
@@ -272,8 +272,49 @@ body.zen #zen-exit.show { display: inline-flex; }
 
 /* feature */
 .feature { flex: 1; display: flex; min-height: 0; }
-.queue-col { width: var(--queue-w, 400px); min-width: 260px; max-width: calc(100% - 320px); flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--border); min-height: 0; background: var(--bg); }
-.queue-col .scroll { flex: 1; overflow-y: auto; padding: 8px 0 4px; }
+/* the conversation: what you asked, what the agent said and did; the tabs beside it once they have something */
+.conv-col { width: var(--conv-w, 52%); min-width: 360px; max-width: calc(100% - 320px); flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--border); min-height: 0; background: var(--bg); }
+.feature.solo .conv-col { flex: 1; width: auto; max-width: none; border-right: 0; }
+.feature.solo > .grip, .feature.narrow > .grip { display: none; }
+.feature.narrow .conv-col { flex: 1; width: auto; min-width: 0; max-width: none; border-right: 0; }
+.feature.narrow .conv-col > .tabs { order: -1; }
+.conv-scroll { flex: 1; overflow-y: auto; }
+.conv-inner { max-width: 900px; margin: 0 auto; padding: 14px 18px 8px; }
+.conv-empty { color: var(--muted); padding: 40px 16px; text-align: center; max-width: 520px; margin: 0 auto; }
+.conv-empty b { color: var(--fg); font-size: 13px; }
+.conv-empty b::after { content: "_"; color: var(--green); animation: blink 1.06s steps(1) infinite; }
+.earlier { display: flex; margin: 0 auto 12px; }
+.entry { margin: 0 0 18px; }
+.entry .said { border: 1px solid var(--border-hi); border-left: 2px solid var(--primary); background: var(--surface); padding: 7px 12px; white-space: pre-wrap; word-break: break-word; line-height: 1.5; }
+.entry .said::before { content: "> "; color: var(--primary); float: left; margin-right: 4px; }
+.entry.auto .said { border-style: dashed; border-left: 2px solid var(--border-hi); background: transparent; color: var(--muted); }
+.entry.auto .said::before { color: var(--faint); }
+.entry .said .who { display: block; font: 600 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.entry .said .pics { padding: 8px 0 2px; border: 0; clear: both; }
+.entry.prompt .log { padding: 6px 2px 0; }
+.entry .meta { display: flex; align-items: center; gap: 12px; font: 11px var(--mono); color: var(--faint); padding: 2px 2px 0; min-height: 26px; }
+.entry .meta a { cursor: pointer; font-size: 11.5px; }
+.entry .status { display: flex; align-items: center; gap: 8px; }
+.entry .ops { display: none; gap: 2px; }
+.entry .meta:hover .ops, .entry .line:hover .ops { display: flex; }
+.entry .ops button { height: 20px; min-width: 20px; padding: 0 5px; font-size: 11.5px; }
+.entry.step { margin: 0 0 4px; }
+.entry.step + .entry.prompt { margin-top: 14px; }
+.entry .line { display: flex; align-items: center; gap: 8px; padding: 2px 8px; cursor: pointer; font: 12px var(--mono); color: var(--faint); min-height: 26px; }
+.entry .line:hover { background: var(--panel); }
+.entry .line .chev { width: 10px; color: var(--faint); }
+.entry .line .kind.shell { color: var(--violet); }
+.entry .line .title { color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+.entry.auto .line .title { color: var(--muted); }
+.entry.failed .line .title { color: var(--red); }
+.entry.skipped .line .title { text-decoration: line-through; }
+.entry.step .log { margin: 2px 0 8px 26px; padding: 4px 10px; border-left: 1px solid var(--border-hi); max-height: 360px; overflow-y: auto; }
+.next { margin: 6px 0 4px; border-top: 1px dashed var(--line-hi); padding-top: 8px; }
+.qbar { display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); min-height: 36px; }
+.qbar .say { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qbar .ask-link { color: var(--amber); cursor: pointer; font-weight: 600; text-decoration: none; }
+.qbar .ask-link:hover { text-decoration: underline; }
+.conv-col .hold { margin: 8px 12px 0; }
 .qhead { display: flex; align-items: center; gap: 8px; padding: 0 8px 6px 10px; font: 600 11px var(--mono); letter-spacing: .06em; color: var(--faint); text-transform: uppercase; }
 .qhead::before { content: "──"; letter-spacing: 0; }
 .qhead .n { font: 11px var(--mono); letter-spacing: 0; color: var(--muted); }
@@ -313,8 +354,10 @@ body.zen #zen-exit.show { display: inline-flex; }
 .composer .bar { display: flex; align-items: center; gap: 8px; padding: 4px 6px 6px 6px; }
 .composer .hint { font-size: 11px; color: var(--faint); margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .composer .hint kbd { font-size: 10.5px; line-height: 14px; }
-.composer .seg { flex: none; }
-.composer .seg button { white-space: nowrap; padding: 0 8px; }
+.composer .mode { font: 11.5px var(--mono); white-space: nowrap; flex: none; }
+.composer .mode.prompt { color: var(--primary); }
+.composer .mode.shell { color: var(--violet); }
+.composer .box:has(textarea.shell) { border-color: var(--violet); }
 .composer .bar > button { flex: none; }
 .composer .box.drop { border-color: var(--primary); border-style: dashed; background: var(--panel); }
 .composer .clip { flex: none; font-size: 13px; }
@@ -380,12 +423,11 @@ button.link:hover { color: var(--fg); background: none; }
 .subbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-bottom: 1px solid var(--line-hi); min-height: 36px; }
 .subbar .title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* output */
-.out { flex: 1; overflow-y: auto; padding: 10px 16px 30px; font-size: 12.5px; }
-.out .text { font: 12.5px/1.6 var(--mono); white-space: pre-wrap; word-break: break-word; color: #B6BDCB; margin: 2px 0; }
-.out .text div { min-height: 1.6em; }
-.out .new { animation: appear 0s steps(1) both; }
-.out .md { line-height: 1.6; max-width: 900px; margin: 6px 0 10px; }
+/* what a task printed, and the agent's Markdown */
+.log .text { font: 12.5px/1.6 var(--mono); white-space: pre-wrap; word-break: break-word; color: #B6BDCB; margin: 2px 0; }
+.log .text div { min-height: 1.6em; }
+.log .new { animation: appear 0s steps(1) both; }
+.log .md { line-height: 1.6; margin: 6px 0 10px; }
 .md h1, .md h2, .md h3, .md h4 { line-height: 1.3; margin: 14px 0 6px; font-size: 13px; }
 .md h1::before { content: "# "; color: var(--green); } .md h2::before { content: "## "; color: var(--green); } .md h3::before { content: "### "; color: var(--green); } .md h4::before { content: "#### "; color: var(--green); }
 .md p { margin: 6px 0; }
@@ -579,11 +621,39 @@ body.zen .changes-view.full { top: 0; }
 
 @media (max-width: 1000px) {
   :root { --side-w: 214px; }
-  .queue-col { width: var(--queue-w, 320px); }
   .ftree, .flist { width: var(--ftree-w, 220px); }
   #status .keys { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }
   #splash .word { width: auto; }
+}
+
+/* tabs carry the key that opens them (1 is the conversation); terminals have none */
+.tab::before { content: attr(data-n) ":"; }
+.tab:not([data-n])::before { content: none; }
+.tabs .add-tab { align-self: center; margin-left: 4px; height: 22px; color: var(--faint); }
+
+/* the agent, its model and what it may do: one button, one menu */
+button.chip { gap: 6px; }
+button.chip .muted { color: var(--muted); }
+button.chip:hover:not(:disabled) .muted, button.chip:hover:not(:disabled) .dd { color: inherit; }
+button.chip .dd { color: var(--faint); font-size: 10px; }
+button.chip.warn { border-color: rgba(224, 175, 104, .5); }
+button.chip.warn .acc { color: var(--amber); }
+.dlg.menu .ck { width: 14px; flex: none; color: var(--primary); }
+.dlg.menu .item { align-items: flex-start; padding-top: 6px; padding-bottom: 6px; }
+.dlg.menu .msub { font-size: 11px; color: var(--muted); line-height: 1.4; margin-top: 2px; white-space: normal; }
+.dlg.menu .item:hover .msub { color: inherit; }
+.mhead { font: 600 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); padding: 8px 8px 4px; }
+.mhead::before { content: "── "; letter-spacing: 0; }
+.mnote { font-size: 11.5px; color: var(--muted); padding: 2px 8px 8px; }
+
+/* a narrow window: the sidebar lies over the page until you pick something; the conversation and the tabs take turns */
+@media (max-width: 1100px) {
+  #body { position: relative; }
+  #side, body.noside #side { display: none; position: absolute; top: 0; bottom: 0; left: 0; z-index: 40; max-width: 86vw; }
+  #side + .grip { display: none; }
+  body.side-open #side { display: flex; box-shadow: 0 0 0 1px var(--border), 12px 0 0 rgba(0, 0, 0, .35); animation: appear .06s steps(1) both; }
+  .view-head .tools { margin-left: 0; }
 }

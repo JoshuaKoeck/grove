@@ -17,7 +17,7 @@ Coding agents on several features of your repositories at once, side by side, in
 - **Default tasks that run for you**: when a feature is made, before or after each prompt, and when you're done (commit → push → watch CI). If CI fails, grove can hand the failure to the agent, let it fix it, and run the end tasks again.
 - **Real terminals in the page.** Chats, a feature's agent and its shell are real terminals ([xterm.js](https://xtermjs.org), drawn on the GPU), typing goes straight to the program, and they keep running while you look at something else, or close the tab.
 - **The agent asks, you answer in grove.** When Claude Code wants to do something it may not do on its own, or asks you a multiple-choice question, it waits for you in the feature, with the answers as buttons. Each feature has an access level: **Ask first**, **Auto** or **Allow all**.
-- **Output, Changes, Preview, Files.** What the agent says and does (its Markdown drawn), what changed (per task, as a file tree and diffs), your dev server, and what the agent showed you: pictures, pages, PDFs.
+- **One conversation per feature, with Changes, Preview and Files beside it.** What you asked and what the agent said and did (its Markdown drawn), one after the other as in Claude Code, with one box to type in. Beside it, once they have something: what changed (per prompt, as a file tree and diffs), your dev server, and what the agent showed you: pictures, pages, PDFs.
 - **Chats**: plain Claude Code, Codex or OpenCode sessions in your main checkout, one click away. They're the agent as you'd run it yourself, so `/mcp`, `!` shell commands and everything else work.
 - **All your repositories in one grove.** One address; a picker at the top switches between them. Add one on the computer grove runs on, or clone one.
 - **Deploy to [Alf](https://runalf.com)** from the top bar or any feature: live, as a candidate beside the live version, or to a preview of the feature's own.
@@ -62,20 +62,22 @@ The first time, grove asks which coding agent you use. After that:
 | See every feature | **▦ Overview** (sidebar) | `v` |
 | A new feature | **+ New feature**: a name, and (optionally) its first tasks | `n` |
 | Open a feature | click it in the sidebar or on the overview | `[` `]` step through them |
-| Add a task | type in the box below the queue, Enter (Shift+Enter: a new line; ✦ Prompt or $ Shell) | `a` |
-| Run / pause / stop the queue | **▶ Run** · **‖ Pause** · **■ Stop** | `r` `p` `x` |
+| Tell the agent what to do | the box under the conversation, Enter (Shift+Enter: a new line). With `!` in front it's a shell command, as in Claude Code. Paste or drop images to send them along | `a` |
+| Run / pause / stop the queue | **▶ Run** · **‖ Pause** · **■ Stop**, above the box | `r` `p` `x` |
 | Let the end tasks run | **Done adding**, above the box | |
-| Answer the agent | the buttons in the card above the queue | |
+| Answer the agent | the box in the bottom right corner | `i` |
+| Its agent, model, and what it may do | the **✦ Claude Code · Auto ▾** button in the feature's header | `m` next model |
 | Talk to the feature's agent yourself | **Open Claude Code** (continues the queue's conversation) | `o` |
 | A shell in the feature's folder | **$ Shell** | `t` |
-| Output, Changes, Preview, Files | the tabs on the right | `1` – `4` |
+| The conversation, Changes, Preview, Files | the tabs on the right, there once they have something (**+** for the others) | `1` – `4` |
+| Show or hide the sidebar | the button at the top left; in a narrow window the sidebar lies over the page until you pick something | `b` |
 | Chat with an agent in the main checkout | **Chats** in the sidebar, **+** for another, **⋯** for options | `c` |
 | Deploy to Alf | **Deploy** (top bar) | |
 | Pin, rename, new conversation, remove | **⋯** in the feature's header | `P` pins |
 | Default tasks, default agent, config.toml | **⚙ Settings** | `s` |
 | Another repository | the picker next to grove's name, **+ Add a repository…** | |
 
-Click a task to see its output; **Follow the queue** goes back to the one running. ✦ marks a prompt for the agent and `$` a command.
+The conversation shows each prompt you sent and, under it, what the agent said and did. Commands (`$`: yours and default tasks like Commit) are a line each: click one for its output (a failed one opens by itself). What's still to run waits under **Up next**, where you can move, edit, skip or remove it, and you can keep typing while the agent works: it takes the next one in turn. **What it changed**, under an answer, opens Changes on just that prompt.
 
 The **Changes** tab shows what changed, file by file: the files as a tree on the left, with their line counts, and the diff on the right, with line numbers. **⤢ Large** fills the window with it. Its picker says which changes:
 
@@ -207,11 +209,11 @@ If a task fails, grove does what its **If it fails** setting says:
 
 grove tells you when a queue finishes, stops on a failure, or the agent needs you: in the page, and as a notification from your browser while the tab is in the background (Settings asks for its OK).
 
-The **Output** tab shows what the agent does as it goes. Claude Code's own text (headings, lists, `code`, code blocks, tables) shows as Markdown. Each tool call is a line (the tool in bold, its command or file), with what came back right under it: its first lines, then how many more, and errors in red. Calls made side by side are shown one after the other, each with its own result. Reads and edits say how many lines, and the to-do list shows as a checklist. Codex and OpenCode print their own output, which grove shows unchanged.
+The conversation shows what the agent does as it goes. Claude Code's own text (headings, lists, `code`, code blocks, tables) shows as Markdown. Each tool call is a line (the tool in bold, its command or file), with what came back right under it: its first lines, then how many more, and errors in red. Calls made side by side are shown one after the other, each with its own result. Reads and edits say how many lines, and the to-do list shows as a checklist. Codex and OpenCode print their own output, which grove shows unchanged.
 
 ## When the agent needs you
 
-Each feature has an access level, next to its agent:
+Each feature has an access level, in the menu of its agent's button (in the feature's header):
 
 | | Claude Code | Codex | OpenCode |
 | --- | --- | --- | --- |
@@ -219,7 +221,7 @@ Each feature has an access level, next to its agent:
 | **Auto** (default) | its auto mode decides; when unsure, it asks you | auto review (`approvals_reviewer = auto_review`) | its own settings |
 | **Allow all** | `bypassPermissions` | `--dangerously-bypass-approvals-and-sandbox` | `--auto` |
 
-When Claude Code asks, the queue waits and the feature shows a card above the queue (the sidebar and overview show it too):
+When Claude Code asks, the queue waits and the question shows in a box in the bottom right corner, every feature's in turn (the sidebar and overview show it too):
 
 - **A permission prompt**: what it wants to do, with **Allow**, **Always allow …** (that kind of command, edits, or site, in this feature from now on), **Don't allow**, or a box to tell it what to do instead.
 - **A question** (its multiple-choice AskUserQuestion): each option as a button with its description, or your own answer.
@@ -279,7 +281,7 @@ src/grove/
   web/terms.py    the terminals: one program each, what it printed lately, the pages watching it
   web/ws.py       websockets (RFC 6455), with nothing but the standard library
   web/preview.py  previews, on a port of their own: dev servers passed through, what the agent shows
-  web/render.py   the Output tab: colours, Markdown, read as the log grows
+  web/render.py   a task's output: colours, Markdown, read as the log grows
   web/static/     the page: index.html, app.js, app.css (no build step)
   web/vendor/     xterm.js and its add-ons (MIT)
   approvals.py    Claude Code's permission prompts and questions, answered in grove, and its settings and show tools (grove _approve)

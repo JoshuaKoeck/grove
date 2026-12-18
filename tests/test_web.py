@@ -19,6 +19,7 @@ import pytest
 from grove import term
 from conftest import Client
 from grove.web import render, server, ws
+from grove.web.api import commits_since
 from grove.web.terms import Terms
 
 
@@ -186,6 +187,33 @@ def test_the_queue_its_output_and_what_it_changed(env, app):
 
     c.post("task/op", repo=rid, wt=wt, id=task["id"], op="remove")
     assert all(t["id"] != task["id"] for t in c.get("state", repo=rid)["repo"]["features"][0]["tasks"])
+
+
+def test_the_box_sends_a_prompt_or_with_an_exclamation_mark_a_command(env, app):
+    """One box under the conversation, as in Claude Code: what you type goes to the agent, a line with
+    ! in front runs in a shell."""
+    c = Client(app)
+    rid = repo_id(c)
+    main = next(f for f in c.get("state", repo=rid)["repo"]["features"] if f["main"])
+    c.post("queue/pause", repo=rid, wt=main["key"])
+    for text in ("!npm test", "Fix the cart", "  ! ls -la  "):
+        c.post("task/add", repo=rid, wt=main["key"], text=text)
+    tasks = next(f for f in c.get("state", repo=rid)["repo"]["features"] if f["main"])["tasks"]
+    assert [(t["kind"], t["text"]) for t in tasks[-3:]] == [("shell", "npm test"), ("prompt", "Fix the cart"), ("shell", "ls -la")]
+
+
+def test_what_the_tabs_beside_the_conversation_have(env, app):
+    """Changes, Preview and Files show once they have something: the page is told what each has."""
+    c = Client(app)
+    rid = repo_id(c)
+    made = c.post("feature/new", repo=rid, name="Counted")
+    f = next(f for f in c.get("state", repo=rid)["repo"]["features"] if f["key"] == made["wt"])
+    assert (f["commits"], f["pages"], f["files"]) == (0, 0, 0)
+    base = sh(env.root, "git", "rev-parse", "HEAD").strip()
+    assert commits_since(Path(f["path"]), base) == 0
+    sh(f["path"], "git", "commit", "-q", "--allow-empty", "-m", "one")
+    assert commits_since(Path(f["path"]), base) == 1
+    assert commits_since(Path(f["path"]), "") == 0
 
 
 def test_the_model_toggle(env, app):

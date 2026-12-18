@@ -56,7 +56,7 @@ def create_worktree(
         st.tasks = [runner.from_default(d) for d in defaults if d.enabled and d.when == "on_create"]
         for text in first_tasks or []:
             if text.strip():
-                st.tasks.append(new_task("prompt", text.strip()))
+                st.tasks.append(new_task(*task_from_text(text)))
                 st.hold = holds_end_tasks(repo, settings)
         has_work = bool(st.tasks)
     if has_work and settings.autostart:
@@ -159,6 +159,15 @@ def done_adding(repo: git.Repo, wt_path: Path) -> None:
         work = st.needs_at_end or st.next_pending() is not None
     if work:
         runner.start(repo, wt_path)
+
+
+def task_from_text(text: str) -> tuple[str, str]:
+    """What you typed, as a task: a prompt for the agent, or with ! in front a shell command (as in
+    Claude Code)."""
+    text = text.strip()
+    if text.startswith("!") and text[1:].strip():
+        return "shell", text[1:].strip()
+    return "prompt", text
 
 
 def add_task(

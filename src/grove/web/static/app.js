@@ -488,139 +488,213 @@ function overviewView() {
 
 // ---------------------------------------------------------------- a feature
 
-const TAB_NAMES = { output: "Output", changes: "Changes", preview: "Preview", files: "Files" };
+const PANE_TABS = { changes: "Changes", preview: "Preview", files: "Files" };
+const TAB_KEYS = { conversation: 1, changes: 2, preview: 3, files: 4 }; // the keys that open them
+const NARROW = matchMedia("(max-width: 1100px)");
+const CHANGES_PICK = {}; // wt -> the range the Changes tab opens on
+
+/** Whether a tab beside the conversation has something to show: only those are there. */
+function paneHas(f, k) {
+  if (k === "changes") return !!(f.changed || f.ahead || f.commits || f.tasks.some((t) => t.started && !t.auto));
+  if (k === "preview") return !!(f.ports.length || f.pages || PREVIEW[f.key]);
+  if (k === "files") return !!f.files;
+  return false;
+}
 
 function featureView(wt) {
-  const list = h("div");
-  const qtitle = h("span.n");
-  const qempty = h("div.qempty", "Nothing queued. Tell the agent what to do, below.");
+  const more = h("button.small.ghost.earlier");
+  const thread = h("div.thread");
+  const nextList = h("div");
+  const nextN = h("span.n");
+  const nextBox = h("div.next", h("div.qhead", "Up next ", nextN), nextList);
+  const empty = h("div.conv-empty");
+  const scroll = h("div.conv-scroll", h("div.conv-inner", more, thread, nextBox, empty));
+  const qbar = h("div.qbar");
   const hold = h("div.hold");
-  const clearBtn = h("button.ghost.small", { onclick: () => act("queue/clear", { repo: G.repo, wt }), title: "Clear finished tasks" }, "Clear done");
   const defaults = h("div.defaults", { onclick: () => go({ kind: "settings" }), title: "Default tasks: click to edit" });
   const composer = makeComposer(wt);
-  const queueCol = h("div.queue-col",
-    h("div.scroll", h("div.qhead", "Queue ", qtitle, clearBtn), list, qempty),
-    hold,
-    h("div.composer", composer.el, defaults));
-  const queueGrip = grip(queueCol, "queue", 260, (box) => box.width - 320);
+  const conv = h("div.conv-col", scroll, qbar, hold, h("div.composer", composer.el, defaults));
+  const convGrip = grip(conv, "conv", 360, (row) => row.width - 320);
   const tabsBar = h("div.tabs");
   const body = h("div.tab-body");
   const pane = h("div.pane", tabsBar, body);
   const head = h("div.view-head");
-  const el = h("div.view", head, h("div.feature", queueCol, queueGrip, pane));
-  let tabObj = null, tabName = "";
-  const state = { pick: null }; // the task whose output is shown (null: follow along)
+  const box = h("div.feature", conv, convGrip, pane);
+  const el = h("div.view", head, box);
+  let tabObj = null, tabName = "", convFirst = true, limit = 40, first = true, stick = true;
+  const entries = new Map(); // task id -> its place in the conversation
+  scroll.addEventListener("scroll", () => { stick = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 60; });
+  const grew = () => { if (stick) scroll.scrollTop = scroll.scrollHeight; };
+  const io = new IntersectionObserver((xs) => { for (const x of xs) if (x.isIntersecting) x.target._load?.(); }, { root: scroll, rootMargin: "800px 0px" });
+  more.onclick = () => { limit += 40; stick = false; drawThread(feature(wt)); };
 
-  function showTab(name) {
-    if (name === tabName && tabObj) return;
+  // ---- the tabs beside it: Changes, Preview, Files and terminals, once they have something
+  function showTab(name, keepConv = false) {
+    if (name === "conversation") { convFirst = true; drawTabs(feature(wt)); layout(); return; }
+    if (!keepConv) convFirst = false;
+    if (name !== tabName || !tabObj) {
+      tabObj?.destroy?.();
+      body.textContent = "";
+      tabName = name;
+      if (name === "changes") tabObj = changesTab(wt);
+      else if (name === "preview") tabObj = previewTab(wt);
+      else if (name === "files") tabObj = filesTab(wt);
+      else if (name.startsWith("term:")) tabObj = termTab(name.slice(5), true);
+      else tabObj = null;
+      if (tabObj) { setTab(wt, name); body.append(tabObj.el); tabObj.update?.(feature(wt)); } else tabName = "";
+    }
+    drawTabs(feature(wt));
+    layout();
+  }
+  function closeTab() {
     tabObj?.destroy?.();
-    body.textContent = "";
-    tabName = name;
-    setTab(wt, name);
-    const f = feature(wt);
-    if (name === "output") tabObj = outputTab(wt, state);
-    else if (name === "changes") tabObj = changesTab(wt);
-    else if (name === "preview") tabObj = previewTab(wt);
-    else if (name === "files") tabObj = filesTab(wt);
-    else if (name.startsWith("term:")) tabObj = termTab(name.slice(5), true);
-    else tabObj = outputTab(wt, state);
-    body.append(tabObj.el);
-    tabObj.update?.(f);
-    drawTabs(f);
+    tabObj = null; tabName = ""; body.textContent = ""; convFirst = true;
+  }
+  function tabsFor(f) {
+    const list = [];
+    for (const [k, label] of Object.entries(PANE_TABS)) if (paneHas(f, k) || tabName === k) list.push({ k, label, n: k === "preview" ? f.ports.length : 0 });
+    for (const [kind, label, glyph] of [["agent", f.agent_label, "✦"], ["shell", "Shell", "$"]]) {
+      const id = f.terms[kind];
+      if (id) list.push({ k: "term:" + id, label, glyph, id, alive: !!G.st.terms.find((x) => x.id === id)?.alive });
+    }
+    return list;
+  }
+  function pickTab(f) { // none open: the one you had, or the first there is
+    const list = tabsFor(f);
+    const t = list.find((x) => x.k === G.tab[wt]) || list[0];
+    if (t) showTab(t.k, true); else { drawTabs(f); layout(); }
   }
   function drawTabs(f) {
-    const terms = [];
-    if (f.terms.agent) terms.push({ id: f.terms.agent, label: f.agent_label, glyph: "✦" });
-    if (f.terms.shell) terms.push({ id: f.terms.shell, label: "Shell", glyph: "$" });
-    const sig = JSON.stringify([tabName, terms, f.ports.length]);
+    const list = tabsFor(f), narrow = NARROW.matches;
+    const hidden = Object.keys(PANE_TABS).filter((k) => !list.some((t) => t.k === k));
+    const sig = JSON.stringify([tabName, list, narrow, convFirst, hidden]);
     if (tabsBar.dataset.sig === sig) return;
     tabsBar.dataset.sig = sig;
     tabsBar.textContent = "";
-    for (const [k, label] of Object.entries(TAB_NAMES)) {
-      tabsBar.append(h("div.tab" + (tabName === k ? ".on" : ""), { onmousedown: (e) => e.button === 0 && showTab(k) }, label, k === "preview" && f.ports.length ? h("span.n", f.ports.length) : null));
+    const on = (k) => (narrow && (convFirst || !tabObj) ? k === "conversation" : k === tabName);
+    const tab = (k, ...kids) => h("div.tab" + (on(k) ? ".on" : ""), { "data-n": TAB_KEYS[k] || null, onmousedown: (e) => e.button === 0 && showTab(k) }, ...kids);
+    if (narrow) tabsBar.append(tab("conversation", "Conversation"));
+    for (const t of list) {
+      if (!t.id) { tabsBar.append(tab(t.k, t.label, t.n ? h("span.n", t.n) : null)); continue; }
+      tabsBar.append(h("div.tab" + (on(t.k) ? ".on" : ""), { onmousedown: (e) => e.button === 0 && showTab(t.k), title: t.alive ? "Running" : "Ended" },
+        h("span", { style: { color: t.alive ? "var(--green)" : "var(--faint)" } }, t.glyph), t.label,
+        h("span.x", { onmousedown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); act("term/close", { term: t.id }); if (tabName === t.k) { closeTab(); pickTab(feature(wt)); } }, title: "Close it" }, "×")));
     }
-    for (const t of terms) {
-      const info = G.st.terms.find((x) => x.id === t.id);
-      tabsBar.append(h("div.tab" + (tabName === "term:" + t.id ? ".on" : ""), { onmousedown: (e) => e.button === 0 && showTab("term:" + t.id), title: info?.alive ? "Running" : "Ended" },
-        h("span", { style: { color: info?.alive ? "var(--green)" : "var(--faint)" } }, t.glyph), t.label,
-        h("span.x", { onmousedown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); act("term/close", { term: t.id }); if (tabName === "term:" + t.id) showTab("output"); }, title: "Close it" }, "×")));
-    }
+    if (hidden.length) tabsBar.append(h("button.ghost.small.add-tab", { onclick: (e) => menu(e.currentTarget, hidden.map((k) => [PANE_TABS[k], () => showTab(k), String(TAB_KEYS[k])])), title: "The tabs with nothing in them yet" }, "+"));
     tabsBar.append(h("div.fill"));
-    moveInk();
   }
-  /** The line under the open tab slides from the one before. */
-  function moveInk() {
-    const was = tabsBar._ink;
-    const ink = h("i.ink");
-    tabsBar.append(ink);
-    const place = (x, w, anim) => { ink.style.transition = anim ? "" : "none"; ink.style.transform = `translateX(${x}px)`; ink.style.width = `${w}px`; };
-    if (was) place(was.x, was.w, false);
-    requestAnimationFrame(() => {
-      const on = tabsBar.querySelector(".tab.on");
-      if (!on) { ink.style.width = "0"; return; }
-      tabsBar._ink = { x: on.offsetLeft, w: on.offsetWidth };
-      if (!was) place(on.offsetLeft, on.offsetWidth, false);
-      else { void ink.offsetWidth; place(on.offsetLeft, on.offsetWidth, true); }
-    });
+  function layout() {
+    const f = feature(wt);
+    const narrow = NARROW.matches, hasPane = !!tabObj;
+    const showConv = !narrow || convFirst || !hasPane;
+    box.classList.toggle("narrow", narrow);
+    box.classList.toggle("solo", !hasPane);
+    const where = narrow && showConv ? conv : pane;
+    if (tabsBar.parentElement !== where) where.prepend(tabsBar);
+    tabsBar.hidden = narrow ? !(f && tabsFor(f).length) : false;
+    conv.hidden = !showConv;
+    pane.hidden = !hasPane || (narrow && showConv);
+  }
+  const onNarrow = () => { tabsBar.dataset.sig = ""; const f = feature(wt); if (f) drawTabs(f); layout(); };
+  NARROW.addEventListener("change", onNarrow);
+  function showChanges(pick) {
+    CHANGES_PICK[wt] = pick;
+    if (tabName === "changes" && tabObj?.setPick) { tabObj.setPick(pick); delete CHANGES_PICK[wt]; convFirst = false; drawTabs(feature(wt)); layout(); }
+    else showTab("changes");
   }
 
+  // ---- the header: its name and branch, the agent, and what to open
   function drawHead(f) {
-    const sig = JSON.stringify([f.name, f.branch, f.changed, f.ahead, f.upstream, f.pinned, f.agent, f.access, f.model, f.alive, f.paused, f.running, f.pending, f.interrupted, f.session, f.terms, R().remote, f.main, f.has_access, G.st.agents.length]);
+    const agentOpen = f.terms.agent && G.st.terms.find((t) => t.id === f.terms.agent)?.alive;
+    const sig = JSON.stringify([f.name, f.branch, f.changed, f.ahead, f.upstream, f.pinned, f.agent, f.access, f.model, agentOpen, R().remote, f.main, f.has_access,
+      G.st.agents.map((a) => [a.key, a.installed]), f.asks.length, f.alive, f.paused, f.running, f.pending, f.failed, f.waiting, f.interrupted, f.session]);
     if (head.dataset.sig === sig) return;
     head.dataset.sig = sig;
     head.textContent = "";
-    const canRun = !f.alive && (f.pending > 0 || f.interrupted);
     const pills = h("div.pills", h("span.pill", "⎇ " + (f.branch || "detached")));
     if (f.changed) pills.append(h("span.pill.amber", { title: "Files changed, not committed" }, `±${f.changed} changed`));
     if (f.ahead) pills.append(h("span.pill.blue", { title: "Commits not pushed yet" }, `↑${f.ahead} to push`));
     if (!f.main && R().remote && !f.upstream) pills.append(h("span.pill", { title: `The branch isn't on ${R().remote} yet` }, "local only"), h("button.small.ghost", { onclick: () => act("feature/publish", { repo: G.repo, wt }) }, `Push to ${R().remote}`));
-    const agentSel = h("select.compact", { title: "The agent that runs this feature's prompts", onchange: (e) => act("feature/agent", { repo: G.repo, wt, agent: e.target.value }).then(() => toast(`${f.name} now uses ${agentLabel(e.target.value)}. The next prompt starts a new conversation.`)) },
-      G.st.agents.map((a) => h("option", { value: a.key, selected: a.key === f.agent }, a.label + (a.installed ? "" : " (not installed)"))));
-    const accSel = h("select.compact", { disabled: !f.has_access, title: f.has_access ? accessHelp(f) : `${f.agent_label}'s run line in config.toml has no {access}, so it decides this itself`,
-      onchange: (e) => act("feature/access", { repo: G.repo, wt, access: e.target.value }).then(() => { if (e.target.value === "all") toast(`${f.name}: the agent may now do anything on this computer without asking.`, "warn"); }) },
-      G.st.access.map((a) => h("option", { value: a.key, selected: a.key === f.access }, a.label)));
-    const agentOpen = f.terms.agent && G.st.terms.find((t) => t.id === f.terms.agent)?.alive;
-    const modelSw = modelToggle(f);
     head.append(
       h("h1", featureDot(f), h("span.t", { title: f.path, ondblclick: () => renameDialog(f) }, f.main ? f.branch || f.name : f.name), f.pinned ? h("span", { style: { color: "var(--star)" } }, "★") : null),
       pills,
       h("div.tools",
-        agentSel, accSel, modelSw,
-        h("button" + (canRun ? ".primary" : ""), { disabled: !canRun, onclick: () => act("queue/run", { repo: G.repo, wt }), title: "Run the queue (r)" }, "▶ Run"),
-        h("button", { disabled: !f.alive || f.paused, onclick: () => act("queue/pause", { repo: G.repo, wt }).then(() => toast("Pausing after the current task")), title: "Pause after the current task (p)" }, f.alive && f.paused ? "‖ Pausing…" : "‖ Pause"),
-        h("button", { disabled: !f.alive, onclick: () => act("queue/stop", { repo: G.repo, wt }).then(() => toast("Stopped. The task is back in the queue.")), title: "Stop now (x)" }, "■ Stop"),
-        h("button", { onclick: () => openAgent(f), title: "Talk to the agent here, continuing the queue's conversation (o)" }, agentOpen ? `● ${f.agent_label}` : `Open ${f.agent_label}`),
+        agentChip(f),
+        h("button", { onclick: () => openAgent(f), title: "Talk to the agent yourself, in its own terminal: it continues this conversation (o)" }, agentOpen ? `● ${f.agent_label}` : `Open ${f.agent_label}`),
         h("button.ghost", { onclick: () => openTerm({ kind: "shell", repo: G.repo, wt }, wt), title: "A shell in the feature's folder (t)" }, "$ Shell"),
         h("button.ghost.icon", { onclick: (e) => featureMenu(e, f), title: "More" }, "⋯")));
   }
 
-  function modelToggle(f) {
-    const models = agentModels(f);
-    if (!models.length) return null;
-    return h("div.seg.model", { title: `The model ${f.agent_label} uses for this feature's prompts (m cycles). "default" is ${f.agent_label}'s own.` },
-      h("span.lbl", "model"),
-      ["", ...models].map((m) => h("button" + (m === (f.model || "") ? ".on" : ""), { onclick: () => setModel(f, m) }, m || "default")));
+  // ---- the conversation: what ran, what the agent said, what's next
+  function drawThread(f) {
+    const ran = f.tasks.filter((t) => t.status !== "pending");
+    const shown = ran.slice(-limit);
+    more.hidden = ran.length <= shown.length;
+    more.textContent = `Show ${Math.min(40, ran.length - shown.length)} earlier`;
+    const ids = new Set();
+    let prev = null;
+    for (const t of shown) {
+      ids.add(t.id);
+      let e = entries.get(t.id);
+      if (!e) { e = taskEntry(wt, io, grew, showChanges); entries.set(t.id, e); }
+      e.update(f, t);
+      const want = prev ? prev.nextElementSibling : thread.firstElementChild;
+      if (e.el !== want) thread.insertBefore(e.el, want);
+      prev = e.el;
+    }
+    for (const [id, e] of entries) if (!ids.has(id)) { e.destroy(); e.el.remove(); entries.delete(id); }
+    const pend = f.tasks.filter((t) => t.status === "pending");
+    nextBox.hidden = !pend.length;
+    nextN.textContent = pend.length > 1 ? String(pend.length) : "";
+    keyed(nextList, pend, (t) => t.id, (t) => JSON.stringify(t), (t) => taskRow(f, t, false, () => editTaskDialog(f, t)));
+    empty.hidden = f.tasks.length > 0;
+    if (!empty.hidden && empty.dataset.agent !== f.agent_label) {
+      empty.dataset.agent = f.agent_label; // (a view is one feature: main or not stays as it is)
+      empty.textContent = "";
+      empty.append(h("p", h("b", `Tell ${f.agent_label} what to do, below.`)),
+        h("p", (f.main ? "It works in the main checkout." : "It works in this feature's own folder, on its branch.") + " Send more while it works: it takes them in turn, in the same conversation."),
+        h("p.faint", "! in front of a line runs it as a shell command, like !npm test."));
+    }
   }
 
-  function drawQueue(f) {
-    qtitle.textContent = f.total ? `${f.done}/${f.total}` : "";
-    clearBtn.hidden = !f.tasks.some((t) => t.status === "done" || t.status === "skipped");
-    qempty.hidden = f.tasks.length > 0;
-    const shown = outputTarget(f, state);
-    keyed(list, f.tasks, (t) => t.id, (t) => JSON.stringify([t, shown === t.id, f.alive, t.status === "running" ? Math.floor(Date.now() / 1000) : 0]), (t) => taskRow(f, t, shown === t.id, () => { state.pick = t.id; showTab("output"); tabObj.update?.(feature(wt)); drawQueue(feature(wt)); }));
-    const at = R().at_end;
+  // ---- above the box: how the queue stands, with its buttons; Done adding; the default tasks
+  function drawBars(f) {
+    const r = R();
+    const pending = f.tasks.filter((t) => t.status === "pending").length;
+    const anyDone = f.tasks.some((t) => t.status === "done" || t.status === "skipped");
+    const say = [];
+    if (f.asks.length) say.push(h("a.ask-link", { onclick: () => openInbox(wt), title: "In the box in the bottom right corner" }, `? ${f.agent_label} is waiting for you`));
+    else if (f.running) say.push(spinner(), h("span", "Working" + (pending ? ` · ${pending} up next` : "")));
+    else if (f.interrupted) say.push(h("span.st.failed", "⚠ Interrupted: Run picks it up again"));
+    else if (f.failed) say.push(h("span.st.failed", "✗ Stopped at a failed task: ↻ runs it again"));
+    else if (pending) say.push(h("span", f.paused ? `‖ Paused · ${pending} up next` : `${pending} up next`));
+    const btns = [];
+    if (f.alive) {
+      btns.push(h("button.small", { disabled: f.paused, onclick: () => act("queue/pause", { repo: G.repo, wt }).then(() => toast("Pausing after the current task")), title: "Pause after the current task (p)" }, f.paused ? "‖ Pausing…" : "‖ Pause"),
+        h("button.small", { onclick: () => act("queue/stop", { repo: G.repo, wt }).then(() => toast("Stopped. The task is back in the queue.")), title: "Stop now (x)" }, "■ Stop"));
+    } else if (pending || f.interrupted) {
+      btns.push(h("button.small.primary", { onclick: () => act("queue/run", { repo: G.repo, wt }), title: "Run the queue (r)" }, "▶ Run"));
+    }
+    if (anyDone) btns.push(h("button.small.ghost", { onclick: () => act("queue/clear", { repo: G.repo, wt }), title: "Take the finished tasks out of the conversation (what they changed stays)" }, "Clear done"));
+    const sig = JSON.stringify([f.asks.length, f.agent_label, f.running, f.interrupted, f.failed, pending, f.paused, f.alive, anyDone]);
+    if (qbar.dataset.sig !== sig) {
+      qbar.dataset.sig = sig;
+      qbar.textContent = "";
+      qbar.append(h("div.say", say), h("span.grow"), ...btns);
+    }
+    qbar.hidden = !say.length && !btns.length;
+    const at = r.at_end;
     hold.hidden = !f.hold;
     if (f.hold) {
-      const sig = JSON.stringify([f.waiting, at]);
-      if (hold.dataset.sig !== sig) {
-        hold.dataset.sig = sig;
+      const hs = JSON.stringify([f.waiting, at]);
+      if (hold.dataset.sig !== hs) {
+        hold.dataset.sig = hs;
         hold.className = "hold" + (f.waiting ? " waiting" : "");
         hold.textContent = "";
         hold.append(h("div.grow", f.waiting ? "Tasks done. " : "When you're done adding: ", h("span.ends", at.join(" → "))),
           h("button.small" + (f.waiting ? ".primary" : ""), { onclick: () => act("queue/done", { repo: G.repo, wt }), title: `That's all the tasks for now: once the queue is empty, run ${at.join(" → ")}` }, "Done adding"));
       }
     }
-    const r = R();
     const parts = [];
     if (r.after_each.length) parts.push("after each prompt: " + r.after_each.join(", "));
     if (r.at_end.length) parts.push("when done: " + r.at_end.join(" → "));
@@ -635,75 +709,201 @@ function featureView(wt) {
       const f = feature(wt);
       if (!f) return;
       drawHead(f);
-      drawQueue(f);
-      if (!tabObj) {
-        let want = G.tab[wt] || "output";
-        if (want.startsWith("term:") && !Object.values(f.terms).includes(want.slice(5))) want = "output";
-        showTab(want);
-      } else {
-        if (tabName.startsWith("term:") && !Object.values(f.terms).includes(tabName.slice(5))) showTab("output");
-        drawTabs(f);
-        tabObj.update?.(f);
-      }
+      drawThread(f);
+      drawBars(f);
+      composer.update(f);
+      if (tabName.startsWith("term:") && !Object.values(f.terms).includes(tabName.slice(5))) closeTab();
+      if (!tabObj) pickTab(f);
+      else { drawTabs(f); tabObj.update?.(f); layout(); }
+      if (first) { first = false; scroll.scrollTop = scroll.scrollHeight; }
     },
-    destroy() { tabObj?.destroy?.(); clearInterval(tick); composer.destroy(); },
+    destroy() {
+      tabObj?.destroy?.(); clearInterval(tick); composer.destroy(); io.disconnect();
+      for (const e of entries.values()) e.destroy();
+      NARROW.removeEventListener("change", onNarrow);
+    },
     showTab,
-    focusComposer: () => composer.focus(),
+    focusComposer: () => { if (NARROW.matches && !convFirst && tabObj) showTab("conversation"); composer.focus(); },
   };
-  tick = setInterval(() => { const f = feature(wt); if (f && f.running) drawQueue(f); }, 1000);
+  tick = setInterval(() => { const f = feature(wt); if (f && f.running) drawThread(f); }, 1000);
   return view;
 }
 
-function accessHelp(f) {
-  const a = G.st.access.find((x) => x.key === f.access);
-  return a ? `${f.agent_label}: ${a.help[f.grove_prompts ? "grove_prompts" : ""]} Changes apply from the next prompt.` : "";
+/** The agent this feature's prompts go to, its model, and what it may do without asking: one button. */
+function agentChip(f) {
+  const acc = G.st.access.find((a) => a.key === f.access);
+  return h("button.chip" + (f.has_access && f.access === "all" ? ".warn" : ""), { onclick: (e) => agentMenu(e.currentTarget, f), title: "The agent for this feature, its model, and what it may do without asking (m: next model)" },
+    h("span", { style: { color: "var(--primary)" } }, "✦"), f.agent_label,
+    f.model ? h("span.muted", "· " + f.model) : null,
+    f.has_access && acc ? h("span.muted.acc", "· " + acc.label) : null, h("span.dd", "▾"));
 }
 
-function outputTarget(f, state) {
-  if (state.pick && f.tasks.find((t) => t.id === state.pick)) return state.pick;
-  state.pick = null;
-  const running = f.tasks.find((t) => t.status === "running");
-  if (running) return running.id;
-  const started = f.tasks.filter((t) => t.started).sort((a, b) => b.started - a.started);
-  return started[0]?.id || null;
+function agentMenu(anchor, f) {
+  const items = [{ head: "Agent" }];
+  for (const a of G.st.agents) {
+    items.push({ label: a.label + (a.installed ? "" : " (not installed)"), check: a.key === f.agent, fn: () => {
+      if (a.key !== f.agent) act("feature/agent", { repo: G.repo, wt: f.key, agent: a.key }).then(() => toast(`${f.name} now uses ${a.label}. The next prompt starts a new conversation.`));
+    } });
+  }
+  const models = agentModels(f);
+  if (models.length) {
+    items.push(null, { head: "Model" });
+    for (const m of ["", ...models]) items.push({ label: m || `default (${f.agent_label}'s own)`, check: m === (f.model || ""), fn: () => setModel(f, m) });
+  }
+  items.push(null, { head: "May do without asking" });
+  if (!f.has_access) items.push({ note: `${f.agent_label}'s run line in config.toml has no {access}, so it decides this itself.` });
+  else {
+    for (const a of G.st.access) {
+      items.push({ label: a.label, check: a.key === f.access, sub: a.help[f.grove_prompts ? "grove_prompts" : ""], fn: () => {
+        if (a.key === f.access) return;
+        act("feature/access", { repo: G.repo, wt: f.key, access: a.key }).then(() => { if (a.key === "all") toast(`${f.name}: the agent may now do anything on this computer without asking.`, "warn"); });
+      } });
+    }
+  }
+  menu(anchor, items, null, 320);
 }
 
 const STATUS = { pending: "·", done: "✓", failed: "✗", skipped: "–" };
-const GROUPS = { on_create: "on create", before_each: "before", after_each: "after", at_end: "at end", base_moved: "base moved", fix: "fix" };
+const GROUPS = { on_create: "on create", before_each: "before", after_each: "after", at_end: "at end", base_moved: "base moved", fix: "fix", user: "you" };
+const IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml";
+const attachmentUrl = (wt, t, n) => "/api/attachment?" + new URLSearchParams({ repo: G.repo, wt, task: t.id, n });
 
+/** A task in the queue that hasn't run yet. */
 function taskRow(f, t, on, pick) {
-  const st = h("span.st." + t.status, t.status === "running" ? (f.alive ? spinner() : "⚠") : STATUS[t.status] || "·");
+  const st = h("span.st." + t.status, STATUS[t.status] || "·");
   const info = [];
   if (t.auto) info.push(GROUPS[t.group] || t.group);
-  if (t.status === "running" && t.started) info.push(dur(t.started));
-  else if (t.started && t.finished) info.push(dur(t.started, t.finished));
-  if (t.status === "failed" && t.exit_code !== null) info.push(`exit ${t.exit_code}`);
   if (t.note) info.push(t.note);
   if (t.images?.length) info.push(`📎 ${plural(t.images.length, "image")}`);
   const op = (name, extra = {}) => (e) => { e.stopPropagation(); act("task/op", { repo: G.repo, wt: f.key, id: t.id, op: name, ...extra }); };
-  const ops = h("div.ops");
-  if (t.status === "pending") ops.append(h("button.ghost", { onclick: op("up"), title: "Earlier" }, "↑"), h("button.ghost", { onclick: op("down"), title: "Later" }, "↓"));
-  if (t.status === "pending" || t.status === "failed") ops.append(h("button.ghost", { onclick: (e) => { e.stopPropagation(); editTaskDialog(f, t); }, title: "Edit" }, "✎"));
-  if (["failed", "done", "skipped"].includes(t.status)) ops.append(h("button.ghost", { onclick: op("retry"), title: "Run it again" }, "↻"));
-  if (t.status === "pending" || t.status === "failed") ops.append(h("button.ghost", { onclick: op("skip"), title: "Skip it" }, "⤼"));
-  if (t.status !== "running") ops.append(h("button.ghost", { onclick: op("remove"), title: "Remove it" }, "✕"));
+  const ops = h("div.ops",
+    h("button.ghost", { onclick: op("up"), title: "Earlier" }, "↑"), h("button.ghost", { onclick: op("down"), title: "Later" }, "↓"),
+    h("button.ghost", { onclick: (e) => { e.stopPropagation(); editTaskDialog(f, t); }, title: "Edit" }, "✎"),
+    h("button.ghost", { onclick: op("skip"), title: "Skip it" }, "⤼"), h("button.ghost", { onclick: op("remove"), title: "Remove it" }, "✕"));
   return h(`div.task.${t.status}${t.auto ? ".auto" : ""}${on ? ".on" : ""}`, { onclick: pick, title: t.text },
     st,
     h("div.body", h("div.title", h("span.kind." + t.kind, t.kind === "prompt" ? "✦" : "$"), t.title), info.length ? h("div.info", info.map((i) => h("span", i))) : null),
     ops);
 }
 
-const IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml";
-const attachmentUrl = (wt, t, n) => "/api/attachment?" + new URLSearchParams({ repo: G.repo, wt, task: t.id, n });
+/** A task that ran, in the conversation: a prompt with the agent's answer, or a command as one line
+ * (open it for its output). */
+function taskEntry(wt, io, grew, showChanges) {
+  const el = h("div.entry");
+  let f = null, t = null, shape = "", open = null, visible = false, meta = null;
+  // the log begins with what was sent (▶ agent, the prompt, 📎 images; or $ command): it's already shown above
+  const log = logView(wt, () => t?.id, grew, () => {
+    const n = t.text.split("\n").length;
+    return t.kind === "prompt" ? 1 + n + (t.images?.length ? 1 : 0) + 1 : n + 1; // ▶ agent / the prompt / 📎 / blank; $ command / blank
+  });
+  const isPrompt = () => t.kind === "prompt";
+  const isOpen = () => (open !== null ? open : t.status === "failed" || (t.status === "running" && !t.auto));
+  const wants = () => isPrompt() || isOpen();
+  el._load = () => { visible = true; if (wants()) log.start(); };
+  io.observe(el);
+  function status() {
+    const bits = [];
+    if (t.status === "running") bits.push(f.alive ? spinner() : h("span.st.failed", "⚠ interrupted"), h("span", isPrompt() ? `working · ${dur(t.started)}` : dur(t.started)));
+    else if (t.status === "failed") bits.push(h("span.st.failed", `✗ failed${t.exit_code !== null && t.exit_code !== undefined ? ` (exit ${t.exit_code})` : ""}`));
+    else if (t.status === "skipped") bits.push(h("span", "skipped"));
+    else if (t.status === "done") bits.push(h("span.st.done", "✓"));
+    if (t.status !== "running" && t.started && t.finished) bits.push(h("span", dur(t.started, t.finished)));
+    if (t.note) bits.push(h("span", t.note));
+    return bits;
+  }
+  function ops() {
+    const op = (name) => (e) => { e.stopPropagation(); act("task/op", { repo: G.repo, wt, id: t.id, op: name }); };
+    const box = h("div.ops");
+    if (t.status === "failed") box.append(h("button.ghost", { onclick: (e) => { e.stopPropagation(); editTaskDialog(f, t); }, title: "Edit it" }, "✎"), h("button.ghost", { onclick: op("skip"), title: "Skip it" }, "⤼"));
+    if (["failed", "done", "skipped"].includes(t.status)) box.append(h("button.ghost", { onclick: op("retry"), title: "Run it again" }, "↻"));
+    if (t.status !== "running") box.append(h("button.ghost", { onclick: op("remove"), title: "Take it out" }, "✕"));
+    return box;
+  }
+  function pics() {
+    if (!t.images?.length) return null;
+    return h("div.pics", t.images.map((name, n) => h("a.thumb", { href: attachmentUrl(wt, t, n), target: "_blank", rel: "noopener", title: `${name}: open it full size` },
+      h("img", { src: attachmentUrl(wt, t, n), alt: name, loading: "lazy" }), h("span", name))));
+  }
+  function draw() {
+    el.className = `entry ${isPrompt() ? "prompt" : "step"} ${t.status}${t.auto ? " auto" : ""}`;
+    el.textContent = "";
+    meta = h("span.status");
+    if (isPrompt()) {
+      const changes = t.group === "user" && t.started && t.status !== "running" && t.status !== "skipped"
+        ? h("a", { onclick: () => showChanges("task:" + t.id), title: "In the Changes tab" }, "What it changed") : null;
+      el.append(h("div.said", t.auto ? h("span.who", "grove · " + (GROUPS[t.group] || t.group)) : null, h("div", t.text), pics()),
+        log.el, h("div.meta", meta, changes, h("span.grow"), ops()));
+    } else {
+      el.append(h("div.line", { title: t.text, onclick: () => { open = !isOpen(); draw(); } },
+        h("span.chev", isOpen() ? "▾" : "▸"), h("span.kind.shell", "$"), h("span.title", t.title), meta, h("span.grow"), ops()));
+      if (isOpen()) el.append(log.el);
+    }
+    meta.append(...status());
+    if (visible && wants()) log.start();
+  }
+  return {
+    el,
+    update(nf, nt) {
+      f = nf; t = nt;
+      const s = JSON.stringify([t.status, t.text, t.title, t.exit_code, t.note, t.finished, t.images, f.alive, open]);
+      if (s !== shape) { shape = s; draw(); }
+      else if (t.status === "running") { meta.textContent = ""; meta.append(...status()); }
+      log.poke();
+    },
+    destroy() { io.unobserve(el); log.destroy(); },
+  };
+}
 
+/** A task's output, read as it grows. headLines: how many lines its header has, left out. */
+function logView(wt, idOf, grew, headLines = null) {
+  const out = h("div.log");
+  let offset = 0, busy = false, timer = null, dead = false, started = false, skip = -1;
+  async function pump() {
+    const id = idOf();
+    if (busy || dead || !started || !id) return;
+    busy = true;
+    clearTimeout(timer);
+    try {
+      const r = await get("log", { repo: G.repo, wt, task: id, offset });
+      if (dead) return;
+      if (r.reset) out.textContent = "";
+      if (r.reset || offset === 0) skip = -1;
+      const live = offset > 0 && !r.reset; // what arrives as it's written appears line by line; a whole log at once doesn't
+      for (const it of r.items) {
+        if (it.md !== undefined) { skip = 0; out.append(h("div.md" + (live ? ".new" : ""), { html: it.md })); continue; }
+        let lines = it.text;
+        if (skip === -1) skip = headLines && /^(▶|\$) /.test(lines[0] || "") ? headLines() : 0;
+        if (skip > 0) { const n = Math.min(skip, lines.length); lines = lines.slice(n); skip -= n; }
+        if (!lines.length) continue;
+        let box = out.lastElementChild;
+        if (!box || !box.classList.contains("text")) { box = h("div.text"); out.append(box); }
+        for (const line of lines) box.append(h("div" + (live ? ".new" : ""), { html: line || "" }));
+      }
+      offset = r.offset;
+      if (r.items.length) grew();
+      const t = feature(wt)?.tasks.find((x) => x.id === id);
+      if (r.offset < r.size || (t && t.status === "running")) timer = setTimeout(pump, r.offset < r.size ? 150 : 900);
+    } catch (e) {
+      if (!dead) timer = setTimeout(pump, 3000);
+    } finally { busy = false; }
+  }
+  return {
+    el: out,
+    start() { if (!started) { started = true; pump(); } },
+    poke() { if (started && !busy) pump(); },
+    destroy() { dead = true; clearTimeout(timer); },
+  };
+}
+
+/** The box below the conversation: Enter sends it to the agent, or with ! in front to a shell.
+ * Images (📎, pasted or dropped) go along with a prompt. */
 function makeComposer(wt) {
-  let kind = localStorage.getItem("grove.kind") === "shell" ? "shell" : "prompt";
   const ta = h("textarea", { rows: 2, spellcheck: true });
-  const seg = h("div.seg");
-  const hint = h("span.hint");
-  const addBtn = h("button.small.primary", { onclick: () => submit() }, "Add");
-  // images going along with the prompt: 📎, pasted, or dropped on the box
-  let pics = [];
+  const mode = h("span.mode");
+  const hint = h("span.hint", { html: `<kbd>!</kbd> shell · <kbd>↵</kbd> send · <kbd>⇧↵</kbd> new line` });
+  const addBtn = h("button.small.primary", { onclick: () => submit() }, "Send");
+  let f = null, pics = [];
+  const isShell = () => ta.value.trimStart().startsWith("!");
   const picker = h("input", { type: "file", accept: IMAGE_ACCEPT, multiple: true, hidden: true, onchange: () => { addPics(picker.files); picker.value = ""; } });
   const clip = h("button.ghost.small.icon.clip", { onclick: () => picker.click(), title: "Attach images: a diagram, a screenshot (or paste or drop them here)" }, "📎");
   const thumbs = h("div.thumbs");
@@ -715,10 +915,10 @@ function makeComposer(wt) {
   }
   function addPics(files) {
     for (const file of files || []) {
+      if (isShell()) { toast("Images go along with a prompt for the agent, not a shell command (the ! in front).", "warn"); return; }
       if (!file.type.startsWith("image/")) { toast(`${file.name || "That"} isn't an image: only images can go along with a prompt.`, "warn"); continue; }
       if (file.size > 15 * 1024 * 1024) { toast(`${file.name} is bigger than 15 MB.`, "warn"); continue; }
       if (pics.length >= 10) { toast("At most 10 images for one prompt.", "warn"); break; }
-      if (kind !== "prompt") { kind = "prompt"; localStorage.setItem("grove.kind", kind); draw(); }
       const name = file.name || `pasted-${pics.length + 1}.${(file.type.split("/")[1] || "png").replace("jpeg", "jpg").replace("svg+xml", "svg")}`;
       const r = new FileReader();
       r.onload = () => { pics.push({ name, data: r.result }); drawPics(); };
@@ -726,33 +926,35 @@ function makeComposer(wt) {
     }
   }
   function draw() {
-    ta.className = kind === "shell" ? "shell" : "";
-    ta.placeholder = kind === "prompt" ? "Tell the agent what to do next… (paste or drop images to attach them)" : "A command to run in the feature's folder, e.g. npm test";
-    clip.hidden = kind !== "prompt";
-    thumbs.classList.toggle("off", kind !== "prompt");
-    seg.textContent = "";
-    seg.append(h("button" + (kind === "prompt" ? ".on" : ""), { onclick: () => { kind = "prompt"; localStorage.setItem("grove.kind", kind); draw(); ta.focus(); }, title: "Sent to the agent" }, "✦ Prompt"),
-      h("button" + (kind === "shell" ? ".on" : ""), { onclick: () => { kind = "shell"; localStorage.setItem("grove.kind", kind); draw(); ta.focus(); }, title: "Run in a shell" }, "$ Shell"));
-    hint.innerHTML = `<kbd>↵</kbd> add · <kbd>⇧↵</kbd> new line`;
+    const shell = isShell();
+    ta.className = shell ? "shell" : "";
+    mode.className = "mode " + (shell ? "shell" : "prompt");
+    mode.textContent = shell ? "$ shell command" : `✦ ${f?.agent_label || "agent"}`;
+    ta.placeholder = f?.running ? `What ${f.agent_label} should do next: it waits its turn…` : `Tell ${f?.agent_label || "the agent"} what to do… (paste or drop images to attach them)`;
+    clip.hidden = shell;
+    thumbs.classList.toggle("off", shell);
   }
   function grow() { ta.style.height = "auto"; ta.style.height = Math.min(260, ta.scrollHeight + 2) + "px"; }
-  async function submit() {
+  let sending = Promise.resolve(); // one after the other, so they're queued in the order you sent them
+  function submit() {
     const text = ta.value.trim();
-    const images = kind === "prompt" ? pics : [];
-    if (!text && !images.length) return;
-    addBtn.disabled = true;
-    try {
-      await act("task/add", { repo: G.repo, wt, kind, text, images });
-      ta.value = "";
-      pics = []; drawPics();
-      localStorage.removeItem("grove.draft." + wt);
-      grow();
-    } finally { addBtn.disabled = false; ta.focus(); }
+    const images = isShell() ? [] : pics;
+    if ((!text || text === "!") && !images.length) return;
+    // the box is empty at once, so what you type next isn't lost when this arrives
+    const was = ta.value, wasPics = pics;
+    ta.value = ""; pics = []; drawPics(); grow(); draw();
+    localStorage.removeItem("grove.draft." + wt);
+    ta.focus();
+    sending = sending.then(() => act("task/add", { repo: G.repo, wt, text, images })).catch(() => {
+      if (ta.value.trim() || pics.length) return; // you've typed on: the toast says what went wrong
+      ta.value = was; pics = wasPics; drawPics(); grow(); draw();
+      localStorage.setItem("grove.draft." + wt, was);
+    });
   }
   ta.value = localStorage.getItem("grove.draft." + wt) || "";
-  ta.addEventListener("input", () => { grow(); localStorage.setItem("grove.draft." + wt, ta.value); });
+  ta.addEventListener("input", () => { grow(); draw(); localStorage.setItem("grove.draft." + wt, ta.value); });
   ta.addEventListener("paste", (e) => {
-    const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
+    const files = [...(e.clipboardData?.files || [])].filter((x) => x.type.startsWith("image/"));
     if (files.length) { e.preventDefault(); addPics(files); }
   });
   ta.addEventListener("keydown", (e) => {
@@ -762,11 +964,16 @@ function makeComposer(wt) {
   draw();
   drawPics();
   setTimeout(grow);
-  const box = h("div.box", ta, thumbs, h("div.bar", seg, clip, picker, hint, addBtn));
+  const box = h("div.box", ta, thumbs, h("div.bar", mode, clip, picker, hint, addBtn));
   box.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); box.classList.add("drop"); } });
   box.addEventListener("dragleave", (e) => { if (!box.contains(e.relatedTarget)) box.classList.remove("drop"); });
   box.addEventListener("drop", (e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); box.classList.remove("drop"); addPics(e.dataTransfer.files); });
-  return { el: box, focus: () => ta.focus(), destroy() {} };
+  return {
+    el: box,
+    focus: () => ta.focus(),
+    update(nf) { const was = JSON.stringify([f?.agent_label, f?.running]); f = nf; if (JSON.stringify([f.agent_label, f.running]) !== was) draw(); },
+    destroy() {},
+  };
 }
 
 /** One ask, a little at a time: a question's options are one click each, and several questions come one after the other. */
@@ -856,87 +1063,28 @@ function featureMenu(e, f) {
   menu(e.currentTarget, items, e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : null);
 }
 
-/** A small menu under its button, or at the mouse (a right-click). */
-function menu(anchor, items, at = null) {
+/** A small menu under its button, or at the mouse (a right-click). Items: [label, fn, key, disabled, cls],
+ * or {label, fn, check, sub, key}, {head}, {note}, or null for a line. */
+function menu(anchor, items, at = null, width = 220) {
   const r = anchor.getBoundingClientRect();
-  const place = at ? { top: Math.min(at.y, innerHeight - 40 * items.length) + "px", left: Math.min(at.x, innerWidth - 228) + "px" }
-    : { top: r.bottom + 4 + "px", right: Math.max(8, innerWidth - r.right) + "px" };
-  const box = h("div.dlg", { style: { position: "fixed", ...place, width: "220px", padding: "4px", zIndex: 70, maxHeight: "none" } });
-  const close = () => { box.remove(); document.removeEventListener("mousedown", out, true); };
+  const top = at ? Math.max(8, Math.min(at.y, innerHeight - 34 * items.length - 16)) : r.bottom + 4;
+  const left = Math.max(8, Math.min(at ? at.x : r.right - width, innerWidth - width - 8));
+  const box = h("div.dlg.menu", { style: { position: "fixed", top: top + "px", left: left + "px", width: width + "px", padding: "4px", zIndex: 70, maxHeight: `${innerHeight - top - 8}px`, overflowY: "auto" } });
+  const close = () => { box.remove(); document.removeEventListener("mousedown", out, true); document.removeEventListener("keydown", esc, true); };
   const out = (e) => { if (!box.contains(e.target)) close(); };
+  const esc = (e) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); close(); } };
+  const checks = items.some((it) => it && it.check !== undefined);
   for (const it of items) {
     if (!it) { box.append(h("div", { style: { borderTop: "1px solid var(--border)", margin: "4px 0" } })); continue; }
-    const [label, fn, key, disabled, cls] = it;
-    box.append(h("div.item" + (cls ? "." + cls : ""), { style: { minHeight: "28px", color: cls === "danger" ? "var(--red)" : "", opacity: disabled ? ".4" : "", pointerEvents: disabled ? "none" : "" }, onclick: () => { close(); fn(); } },
-      h("span.grow", label), key ? h("kbd", key) : null));
+    if (it.head) { box.append(h("div.mhead", it.head)); continue; }
+    if (it.note) { box.append(h("div.mnote", it.note)); continue; }
+    const o = Array.isArray(it) ? { label: it[0], fn: it[1], key: it[2], disabled: it[3], cls: it[4] } : it;
+    box.append(h("div.item" + (o.cls ? "." + o.cls : ""), { style: { minHeight: "28px", color: o.cls === "danger" ? "var(--red)" : "", opacity: o.disabled ? ".4" : "", pointerEvents: o.disabled ? "none" : "" }, onclick: () => { close(); o.fn(); } },
+      checks ? h("span.ck", o.check ? "✓" : "") : null,
+      h("span.grow", h("div", o.label), o.sub ? h("div.msub", o.sub) : null), o.key ? h("kbd", o.key) : null));
   }
   document.body.append(box);
-  setTimeout(() => document.addEventListener("mousedown", out, true));
-}
-
-// ---------------------------------------------------------------- Output
-
-function outputTab(wt, state) {
-  const title = h("span.title.grow");
-  const pics = h("div.pics");
-  const followBtn = h("button.small", { onclick: () => { state.pick = null; tab.update(feature(wt)); } }, "Follow the queue");
-  const out = h("div.out");
-  const el = h("div.view", h("div.subbar", title, followBtn), pics, out);
-  let shown = null, offset = 0, busy = false, timer = null, dead = false;
-  async function pump() {
-    if (busy || dead || !shown) return;
-    busy = true;
-    clearTimeout(timer);
-    try {
-      const want = shown;
-      const r = await get("log", { repo: G.repo, wt, task: want, offset });
-      if (want !== shown || dead) return;
-      if (r.reset) { out.textContent = ""; }
-      const stick = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
-      const live = offset > 0 && !r.reset; // what arrives as it's written fades in; a whole log at once doesn't
-      for (const it of r.items) {
-        if (it.md !== undefined) out.append(h("div.md" + (live ? ".new" : ""), { html: it.md }));
-        else {
-          let box = out.lastElementChild;
-          if (!box || !box.classList.contains("text")) { box = h("div.text"); out.append(box); }
-          for (const line of it.text) box.append(h("div" + (live ? ".new" : ""), { html: line || "" }));
-        }
-      }
-      offset = r.offset;
-      if (stick && r.items.length) out.scrollTop = out.scrollHeight;
-      const f = feature(wt), t = f?.tasks.find((x) => x.id === shown);
-      if (r.offset < r.size || (t && t.status === "running")) timer = setTimeout(pump, r.offset < r.size ? 150 : 900);
-    } catch (e) {
-      timer = setTimeout(pump, 3000);
-    } finally { busy = false; }
-  }
-  const tab = {
-    el,
-    update(f) {
-      if (!f) return;
-      const target = outputTarget(f, state);
-      followBtn.hidden = !state.pick;
-      const t = f.tasks.find((x) => x.id === target);
-      title.textContent = "";
-      if (t) title.append(h("span", t.title), h("span.muted", `  ${t.status}${t.status === "running" && t.started ? " · " + dur(t.started) : ""}`));
-      else title.append(h("span.muted", "Nothing has run here yet."));
-      const picSig = t ? JSON.stringify([t.id, t.images]) : "";
-      if (pics.dataset.sig !== picSig) {
-        pics.dataset.sig = picSig;
-        pics.textContent = "";
-        (t?.images || []).forEach((name, n) => pics.append(h("a.thumb", { href: attachmentUrl(wt, t, n), target: "_blank", rel: "noopener", title: `${name}: open it full size` },
-          h("img", { src: attachmentUrl(wt, t, n), alt: name, loading: "lazy" }), h("span", name))));
-        pics.hidden = !pics.children.length;
-      }
-      if (target !== shown) {
-        shown = target; offset = 0; out.textContent = "";
-        if (!target) out.append(h("div.empty", h("p", "What the agent says and does shows up here, as it works.")));
-      }
-      pump();
-    },
-    destroy() { dead = true; clearTimeout(timer); },
-  };
-  return tab;
+  setTimeout(() => { document.addEventListener("mousedown", out, true); document.addEventListener("keydown", esc, true); });
 }
 
 // ---------------------------------------------------------------- Changes
@@ -949,7 +1097,8 @@ function changesTab(wt) {
   const count = h("span.muted");
   const box = h("div.changes", tree, grip(tree, "ftree", 160, (b) => b.width - 240), diff);
   const el = h("div.view.changes-view", h("div.subbar", h("span", "Changes:"), pickSel, count, h("span.grow"), h("button.small.ghost", { onclick: () => load(), title: "Look again" }, "↻"), fullBtn), box);
-  let pick = "", file = "", files = [], last = 0, dead = false, loading = false;
+  let pick = CHANGES_PICK[wt] || "", file = "", files = [], last = 0, dead = false, loading = false;
+  delete CHANGES_PICK[wt];
   const esc2 = (e) => { if (e.key === "Escape" && el.classList.contains("full") && !$("#modal-root").children.length) large(false); };
   function large(on) { el.classList.toggle("full", on); fullBtn.textContent = on ? "⤡ Smaller" : "⤢ Large"; }
   document.addEventListener("keydown", esc2);
@@ -997,6 +1146,7 @@ function changesTab(wt) {
   return {
     el,
     update() { if (Date.now() - last > 4000) load(); },
+    setPick(p) { if (p === pick) return; pick = p; file = ""; load(); },
     destroy() { dead = true; document.removeEventListener("keydown", esc2); },
   };
 }
@@ -1673,12 +1823,14 @@ function renameDialog(f) {
 }
 
 function editTaskDialog(f, t) {
-  let kind = t.kind;
-  const ta = h("textarea", { value: t.text, rows: 6, autofocus: true });
-  const seg = h("div.seg");
-  const draw = () => { seg.textContent = ""; for (const [k, l] of [["prompt", "✦ Prompt"], ["shell", "$ Shell"]]) seg.append(h("button" + (kind === k ? ".on" : ""), { onclick: () => { kind = k; draw(); } }, l)); ta.className = kind === "shell" ? "mono" : ""; };
+  const ta = h("textarea", { value: (t.kind === "shell" ? "!" : "") + t.text, rows: 6, autofocus: true });
+  const draw = () => { ta.className = ta.value.trimStart().startsWith("!") ? "mono" : ""; };
+  ta.addEventListener("input", draw);
   draw();
-  dialog({ title: "Edit task", body: [seg, ta], buttons: [{ label: "Cancel" }, { label: "Save", cls: "primary", fn: () => act("task/op", { repo: G.repo, wt: f.key, id: t.id, op: "edit", kind, text: ta.value }, true) }] });
+  dialog({ title: "Edit task", sub: "For the agent; with ! in front, a shell command.", body: [ta], buttons: [{ label: "Cancel" }, { label: "Save", cls: "primary", fn: () => {
+    const v = ta.value.trim(), shell = v.startsWith("!");
+    return act("task/op", { repo: G.repo, wt: f.key, id: t.id, op: "edit", kind: shell ? "shell" : "prompt", text: shell ? v.slice(1).trim() : v }, true);
+  } }] });
 }
 
 function chatDialog(c) {
@@ -1930,9 +2082,9 @@ function helpDialog() {
   const k = (keys, what) => h("div.li", h("span.grow", what), h("span", keys.map((x) => h("kbd", x))));
   dialog({ title: "How grove works", wide: true, body: [
     h("p", "A feature is a branch with a folder of its own (a git worktree). Each has a queue: prompts for the agent (✦) and shell commands ($), run one after the other. Default tasks go around them: after each prompt (tests, say) and when the queue is done (commit, push, CI)."),
-    h("p", "When an agent needs your OK or asks something, it lands in the inbox in the bottom right corner: every feature's, one after the other. Output shows what it says and does; Changes what it changed (per task); Preview your dev server; Files what it showed you. Open the agent or a shell for a real terminal."),
+    h("p", "When an agent needs your OK or asks something, it lands in the inbox in the bottom right corner: every feature's, one after the other. The conversation shows what you asked and what it said and did. Beside it, once they have something: Changes (what it changed, per prompt), Preview (your dev server), Files (what it showed you). ! in front of a line runs a shell command. Open the agent or a shell for a real terminal."),
     h("div.list", k(["n"], "New feature"), k(["c"], "New chat"), k(["a"], "Add a task (the box below the queue)"), k(["i"], "Show or tuck away the inbox (what's waiting for you)"), k(["r"], "Run the queue"), k(["p"], "Pause after the current task"), k(["x"], "Stop now"),
-      k(["o"], "Open the agent here"), k(["m"], "Next model for this feature (default, opus, sonnet…)"), k(["t"], "A shell here"), k(["1", "–", "4"], "Output, Changes, Preview, Files"), k(["[", "]"], "Previous / next feature"), k(["Delete"], "Remove this feature…"), k(["v"], "Overview"), k(["s"], "Settings"),
+      k(["o"], "Open the agent here"), k(["m"], "Next model for this feature (default, opus, sonnet…)"), k(["t"], "A shell here"), k(["1", "–", "4"], "The conversation, Changes, Preview, Files"), k(["[", "]"], "Previous / next feature"), k(["Delete"], "Remove this feature…"), k(["v"], "Overview"), k(["s"], "Settings"),
       k(["f"], "Full screen: no top bar, the sidebar stays (b hides it; Esc leaves)"), k([MOD, "Shift", "F"], "Full screen, also from a terminal"), k(["b"], "Show or hide the sidebar"),
       k(["Shift", "Enter"], "In a terminal: a new line (Claude Code, Codex)"), k([MOD, "+ / −"], "In a terminal: bigger / smaller text")),
   ], buttons: [appCard.installed() ? null : { left: h("button.small.ghost", { onclick: () => { appCard.again(); appCard.install(); }, title: "Its own window and icon, apart from the browser's tabs" }, "Install grove as an app") },
@@ -1999,7 +2151,7 @@ function renderInbox() {
     h("button.ghost.small.icon", { onclick: toggleInbox, title: "Tuck it away (i): it stays in the status bar" }, "–")));
   box.append(h("div.ib-body",
     h("div.ib-from", h("span.faint", `${f.agent_label} in `), h("b", f.name),
-      where ? null : h("button.link", { onclick: () => go({ kind: "feature", wt: f.key }), title: "Open the feature: its output says what led here" }, "Open →")),
+      where ? null : h("button.link", { onclick: () => go({ kind: "feature", wt: f.key }), title: "Open the feature: its conversation says what led here" }, "Open →")),
     askCard(f, cur.a)));
 }
 
@@ -2191,18 +2343,27 @@ function grip(col, key, min, max) {
   g.addEventListener("dblclick", () => { document.documentElement.style.removeProperty(prop); localStorage.removeItem("grove.w." + key); });
   return g;
 }
-for (const key of ["side", "queue", "ftree"]) {
+for (const key of ["side", "conv", "ftree"]) {
   const w = localStorage.getItem("grove.w." + key);
   if (w) document.documentElement.style.setProperty(`--${key}-w`, w);
 }
 $("#side").after(grip($("#side"), "side", 200, () => innerWidth * 0.45));
 
-function setSide(show = document.body.classList.contains("noside")) {
+/** Show or hide the sidebar. In a narrow window it lies over the page instead, until you pick something. */
+function setSide(show) {
+  if (NARROW.matches) { document.body.classList.toggle("side-open", show ?? !document.body.classList.contains("side-open")); return; }
+  show ??= document.body.classList.contains("noside");
   document.body.classList.toggle("noside", !show);
   localStorage.setItem("grove.side", show ? "1" : "0");
 }
 if (localStorage.getItem("grove.side") === "0") document.body.classList.add("noside");
 $("#side-toggle").addEventListener("click", () => setSide());
+NARROW.addEventListener("change", () => document.body.classList.remove("side-open"));
+document.addEventListener("mousedown", (e) => { // a click beside it, or on a feature or chat in it, puts it away
+  if (!document.body.classList.contains("side-open")) return;
+  if (!e.target.closest("#side, #side-toggle, .dlg, #modal-root")) document.body.classList.remove("side-open");
+}, true);
+$("#side").addEventListener("click", (e) => { if (e.target.closest(".item:not(.new)") && !e.target.closest("button")) document.body.classList.remove("side-open"); });
 
 // ================================================================ the splash: the mark grows, as in the TUI
 
@@ -2263,7 +2424,7 @@ document.addEventListener("keydown", (e) => {
     a: () => current?.focusComposer?.(), i: () => toggleInbox(),
     r: () => body && act("queue/run", body), p: () => body && act("queue/pause", body), x: () => body && act("queue/stop", body),
     o: () => f && openAgent(f), m: () => f && cycleModel(f), t: () => body && openTerm({ kind: "shell", ...body }, f.key), P: () => body && act("feature/pin", body),
-    1: () => current?.showTab?.("output"), 2: () => current?.showTab?.("changes"), 3: () => current?.showTab?.("preview"), 4: () => current?.showTab?.("files"),
+    1: () => current?.focusComposer?.(), 2: () => current?.showTab?.("changes"), 3: () => current?.showTab?.("preview"), 4: () => current?.showTab?.("files"),
     "[": () => step(-1), "]": () => step(1),
     Delete: () => f && !f.main && removeFeatureDialog(f), Backspace: () => f && !f.main && removeFeatureDialog(f),
   };
