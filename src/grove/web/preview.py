@@ -156,18 +156,54 @@ def on_alf() -> bool:
     return bool(exe) and "smartalfred" in os.path.realpath(exe)
 
 
+def parse_alf_ports(text: str) -> list[dict]:
+    """`computer ports`, line by line: {"port", "url" (its https address when shared, else ""),
+    "idle" (shared, and nothing listens on it)}."""
+    out = []
+    for line in text.splitlines():
+        parts = line.split()
+        if not parts or not parts[0].isdigit():
+            continue
+        m = re.search(r"https://\S+", line)
+        out.append({"port": int(parts[0]), "url": m[0] if m else "", "idle": bool(m) and "nothing listening" in line})
+    return out
+
+
+def alf_ports() -> list[dict] | None:
+    """This computer's ports (parse_alf_ports), or None when `computer ports` can't say."""
+    try:
+        r = subprocess.run(["computer", "ports"], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return parse_alf_ports(r.stdout) if r.returncode == 0 else None
+
+
 def alf_shared(port: int) -> str:
     """The https address the port has, if it's shared already."""
+    return next((p["url"] for p in alf_ports() or [] if p["port"] == port), "")
+
+
+def alf_unshare(port: int) -> bool:
+    """No longer reachable from outside the computer."""
     try:
-        out = subprocess.run(["computer", "ports"], capture_output=True, text=True, timeout=20).stdout
+        r = subprocess.run(["computer", "unshare", str(port)], capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
-        return ""
-    for line in out.splitlines():
-        parts = line.split()
-        if parts and parts[0] == str(port):
-            m = re.search(r"https://\S+", line)
-            return m[0] if m else ""
-    return ""
+        return False
+    return r.returncode == 0
+
+
+class IdlePorts:
+    """Shared ports nothing listens on: due to be closed once they've stayed that way for `wait`
+    seconds, so a dev server that restarts keeps its address."""
+
+    def __init__(self, wait: float = 600):
+        self.wait = wait
+        self.since: dict[int, float] = {}  # port -> when it was first seen with nothing on it
+
+    def due(self, ports: list[dict], keep: set[int], now: float) -> list[int]:
+        idle = {p["port"] for p in ports if p["idle"] and p["port"] not in keep}
+        self.since = {p: self.since.get(p, now) for p in idle}
+        return sorted(p for p, t in self.since.items() if now - t >= self.wait)
 
 
 def alf_share(port: int) -> str:

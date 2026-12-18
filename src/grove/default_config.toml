@@ -52,6 +52,11 @@ check_tools = true
 # The card in the bottom right about running grove on an Alf computer. Its ✕ turns this off.
 alf_ad = true
 
+# On an Alf computer: close shared ports (`computer unshare`) nothing has listened on for 10
+# minutes, like a dev server that's gone or a grove that stopped. A shared port is an address your
+# organization can reach, so only what's in use stays open. grove's own two ports stay.
+close_unused_ports = true
+
 # The port grove's app is on (or the next free one); previews of your dev servers, and what agents
 # show you, are on the one after it. Only on this computer (localhost): on an Alf computer grove shares
 # both for your organization, signed in; over SSH, forward them. The link grove prints has a key in

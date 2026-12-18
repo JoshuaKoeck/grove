@@ -233,6 +233,7 @@ class Settings:
     keep_going: bool = True  # a failed task doesn't stop the queue (3 in a row do)
     check_tools: bool = True
     alf_ad: bool = True
+    close_unused_ports: bool = True  # on an Alf computer: shared ports nothing has used for 10 minutes
     port: int = 7300  # grove's app; its previews are on the next port
     agents: dict[str, Agent] = field(default_factory=dict)
 
@@ -380,6 +381,7 @@ def load_settings(user_config: bool = True) -> Settings:
         keep_going=bool(data.get("keep_going", True)),
         check_tools=bool(data.get("check_tools", True)),
         alf_ad=bool(data.get("alf_ad", True)),
+        close_unused_ports=bool(data.get("close_unused_ports", True)),
         port=_port(data.get("port", data.get("panel_port", 7300))),
         agents=agents,
     )

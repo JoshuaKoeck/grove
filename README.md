@@ -132,7 +132,7 @@ Previews come from a second port (the app's plus one, 7301 by default), with a k
 
 - On your computer it's on `http://localhost:7300` (`port` in config.toml picks another), for whoever has the link with its key. The key is kept in grove's config folder (`server.json`, readable only by you), and the page keeps it in a cookie.
 - Over SSH, forward both ports: `ssh -L 7300:localhost:7300 -L 7301:localhost:7301 …`, then open the link on your computer.
-- On an Alf computer, grove shares both ports (`computer share`): an https address that only the people of your Alf organization open, signed in. `grove url` prints it.
+- On an Alf computer, grove shares both ports (`computer share`): an https address that only the people of your Alf organization open, signed in. `grove url` prints it. Shared ports nothing has listened on for 10 minutes are closed again, and grove's own two when you stop it (`close_unused_ports`).
 
 ## Deploy to Alf
 
@@ -268,6 +268,7 @@ On Windows, shell tasks run in Git Bash, so the default tasks work as written. T
 - `wait_for_done` (on): end tasks wait for **Done adding**.
 - `check_tools` (on): offer to install the tools this repo needs that aren't here.
 - `alf_ad` (on): the card about running grove on an Alf computer.
+- `close_unused_ports` (on): on an Alf computer, grove closes shared ports nothing has listened on for 10 minutes (`computer unshare`), like a dev server that's gone, and its own two when you stop it.
 
 Default tasks are kept in `~/.config/grove/tasks.toml` (all repos) and `.git/grove/tasks.toml` (one repo). The repositories grove has are in `~/.config/grove/repos.json`. Queue state and logs are in `.git/grove/`, so nothing is ever committed. Settings shows config.toml too, and saves it only once grove can read it.
 

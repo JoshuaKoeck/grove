@@ -1621,6 +1621,7 @@ function settingsView() {
         sw("check_updates", "Look for updates", "Asks GitHub for grove's latest commits, at most every 6 hours."),
         sw("check_tools", "Offer missing tools", "When the agent's command-line tool isn't installed."),
         sw("alf_ad", "“grove, always on” card", "The card about running grove on an Alf computer."),
+        G.st.host.on_alf ? sw("close_unused_ports", "Close unused ports", "On this Alf computer: shared ports nothing has listened on for 10 minutes. grove's own stay.") : null,
         text("editor", "Editor", "For “Open in your editor” (when grove runs on the computer in front of you). Empty: cursor, code or zed.", "auto"),
         h("div.srow", h("div.l", h("b", "This repository"), h("small", R() ? R().path : "")), R() ? h("button.small.danger", { onclick: removeRepoDialog }, "Remove from grove") : null)),
       configSection());

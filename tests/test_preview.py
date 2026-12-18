@@ -3,6 +3,7 @@ never reach grove's app: its key, the files it may hand out, dev servers passed 
 too), what the agent shows you, and finding a feature's dev servers."""
 
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -273,3 +274,76 @@ def test_the_agent_shows_you_something(env):
     items = preview.load_shown(repo.state_root, env.root)
     assert [i.get("path") or i.get("port") for i in items] == [5173, "home.png"]
     assert items[1]["caption"] == "The home page"
+
+
+# ---------------------------------------------------------------- on an Alf computer: unused ports close
+
+PORTS = """\
+22     sshd           not shared \u2192 computer share 22
+7300   -              https://grove-grove-root--7300.smartalfred.com
+7301   -              https://grove-grove-root--7301.smartalfred.com
+5173   node           https://grove-grove-root--5173.smartalfred.com
+23406  -              https://grove-grove-root--23406.smartalfred.com (nothing listening on it)
+23407  -              https://grove-grove-root--23407.smartalfred.com (nothing listening on it)
+"""
+
+
+def test_reads_what_computer_ports_says():
+    ports = {p["port"]: p for p in preview.parse_alf_ports(PORTS)}
+    assert sorted(ports) == [22, 5173, 7300, 7301, 23406, 23407]
+    assert ports[22] == {"port": 22, "url": "", "idle": False}  # not shared: nothing to close
+    assert ports[5173]["url"] == "https://grove-grove-root--5173.smartalfred.com" and not ports[5173]["idle"]
+    assert ports[23406]["idle"] and ports[23407]["idle"]
+    assert preview.parse_alf_ports("computer: not on a computer\n") == []
+
+
+def test_a_port_closes_once_nothing_has_listened_on_it_for_a_while():
+    idle = preview.IdlePorts(wait=600)
+    gone = lambda *ports: [{"port": p, "url": "https://x", "idle": True} for p in ports]  # noqa: E731
+    busy = lambda p: {"port": p, "url": "https://x", "idle": False}  # noqa: E731
+    assert idle.due(gone(23406, 7300), keep={7300, 7301}, now=0) == []
+    assert idle.due(gone(23406, 7300), keep={7300, 7301}, now=599) == []
+    assert idle.due(gone(23406, 7300), keep={7300, 7301}, now=600) == [23406]  # never grove's own
+    # a dev server that comes back in time keeps its address, and the wait starts over when it goes
+    assert idle.due([busy(5173)], keep=set(), now=0) == []
+    assert idle.due(gone(5173), keep=set(), now=100) == []
+    assert idle.due([busy(5173)], keep=set(), now=500) == []
+    assert idle.due(gone(5173), keep=set(), now=900) == []
+    assert idle.due(gone(5173), keep=set(), now=1500) == [5173]
+
+
+def fake_computer(folder, ports: str):
+    """A stand-in for Alf's `computer` CLI (in a folder named smartalfred, as on a computer): prints
+    `ports`, and writes down what it's asked to unshare."""
+    bin_dir = folder / "smartalfred"
+    bin_dir.mkdir()
+    (bin_dir / "ports.txt").write_text(ports)
+    exe = bin_dir / "computer"
+    exe.write_text(f'#!/bin/sh\nif [ "$1" = ports ]; then cat "{bin_dir}/ports.txt"; '
+                   f'elif [ "$1" = unshare ]; then echo "$2" >> "{bin_dir}/unshared"; fi\n')
+    exe.chmod(0o755)
+    return bin_dir
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Alf computers are Linux")
+def test_grove_closes_unused_ports_on_an_alf_computer(app, tmp_path, monkeypatch):
+    from grove.web import server
+
+    bin_dir = fake_computer(tmp_path, PORTS.replace("7300 ", f"{app.port} ").replace("7301 ", f"{app.preview.port} "))
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(server, "IDLE_PORT_WAIT", 0)
+    assert preview.alf_shared(5173) == "https://grove-grove-root--5173.smartalfred.com"
+
+    threading.Thread(target=app.close_unused_ports, daemon=True).start()
+    unshared = bin_dir / "unshared"
+    for _ in range(100):
+        if unshared.exists() and len(unshared.read_text().split()) >= 2:
+            break
+        threading.Event().wait(0.05)
+    assert unshared.read_text().split() == ["23406", "23407"]  # not grove's own, not the dev server's
+    assert "Closed 2 ports on this Alf computer" in app.grove.notices[-1].text
+
+    unshared.unlink()
+    app.shared = True  # its own two were shared: stopping grove closes them
+    app.stop()
+    assert sorted(unshared.read_text().split()) == sorted([str(app.port), str(app.preview.port)])

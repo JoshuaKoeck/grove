@@ -34,6 +34,8 @@ from .. import compat, config
 from . import preview, ws
 from .api import Grove, Problem
 
+IDLE_PORT_WAIT = 600  # seconds a shared port has nothing on it before grove closes it (on Alf)
+
 KEY_COOKIE = "grove_key"  # + "_<port>": on localhost cookies don't keep to a port, so each grove has its own
 
 
@@ -141,6 +143,7 @@ class Server:
         threading.Thread(target=self.grove.watch_bases, daemon=True).start()
         if preview.on_alf():
             threading.Thread(target=self.share, daemon=True).start()
+            threading.Thread(target=self.close_unused_ports, daemon=True).start()
 
     def serve(self) -> None:
         assert self._server is not None
@@ -157,6 +160,25 @@ class Server:
         self.base, self.preview_base, self.shared = app.rstrip("/"), pre.rstrip("/"), True
         self._links()
         print(f"\nOn Alf: {self.url}\n", flush=True)
+
+    def close_unused_ports(self) -> None:
+        """On an Alf computer: a shared port is an address anyone in your organization can reach, so
+        one nothing has listened on for 10 minutes (a dev server that's gone, a grove that stopped) is
+        closed. grove's own two stay."""
+        idle = preview.IdlePorts(IDLE_PORT_WAIT)
+        while not self.grove.closing:
+            if self.grove.settings().close_unused_ports:
+                ports = preview.alf_ports()
+                if ports is not None:
+                    closed = [p for p in idle.due(ports, self.own_ports(), time.time()) if preview.alf_unshare(p)]
+                    if closed:
+                        shown = ", ".join(map(str, closed[:8])) + (f" and {len(closed) - 8} more" if len(closed) > 8 else "")
+                        self.grove.notice(f"Closed {len(closed)} port{'s' if len(closed) > 1 else ''} on this Alf computer that "
+                                          f"nothing had listened on for {IDLE_PORT_WAIT // 60} minutes: {shown}.")
+            for _ in range(60):  # every minute
+                if self.grove.closing:
+                    return
+                time.sleep(1)
 
     def _links(self) -> None:
         write_info({"pid": os.getpid(), "port": self.port, "preview_port": self.preview.port, "key": self.key,
@@ -179,6 +201,9 @@ class Server:
         if info.get("pid") == os.getpid():
             info.pop("pid", None)
             write_info(info)
+        if self.shared:  # grove stopped for good (an update's restart doesn't come here): its ports close too
+            for p in self.own_ports():
+                preview.alf_unshare(p)
 
     def restart(self) -> None:
         """After an update: the new grove in this one's place (same arguments)."""

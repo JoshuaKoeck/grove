@@ -50,7 +50,7 @@ ACCESS_HELP = {
 SETTABLE = {
     "default_agent": str, "branch_prefix": str, "worktree_dir": str, "autostart": bool, "notify": bool,
     "check_updates": bool, "editor": str, "default_access": str, "wait_for_done": bool, "check_tools": bool,
-    "alf_ad": bool, "fix_prompt": str, "keep_going": bool,
+    "alf_ad": bool, "fix_prompt": str, "keep_going": bool, "close_unused_ports": bool,
 }
 
 
