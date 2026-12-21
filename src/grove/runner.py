@@ -231,6 +231,8 @@ def prompt_of(task: Task) -> str:
 
 
 def access_level(st: WtState, settings: Settings) -> str:
+    if st.review:
+        return "read"  # a review's agent only reads
     return st.access if st.access in ("ask", "auto", "all") else settings.default_access
 
 
@@ -254,11 +256,18 @@ def execute(
     if task.kind == "prompt":
         template = agent.run_continue if st.session else agent.run
         level = access_level(st, settings) if agent.has_access else settings.default_access
-        access = shlex.split(agent.access.get(level, ""))
+        access = shlex.split(agent.read_only if level == "read" else agent.access.get(level, ""))
         extra = agent.model_argv(st.model)
         prompt = prompt_of(task)
         if task.images:
             extra += agent.attach_argv(str(Path(task.images[0]).parent))
+        if st.review:  # what changed, for an agent that can't run git: written fresh for each prompt
+            from . import review
+
+            out = review.diff_file(store, wt_path)
+            review.write_diff(wt_path, st.base, out)
+            extra += agent.attach_argv(str(out.parent))
+            prompt += review.context(out, st.base)
         if agent.grove_prompts:
             extra += approvals.claude_args(repo.root, wt_path, task.id)
         argv = compat.resolve_exe(build_argv(template, prompt, access=access)) + extra
@@ -391,7 +400,7 @@ def run(repo_root: Path, wt_path: Path) -> int:
                 if st.paused:
                     outcome = "paused"
                     break
-                task = prepare_next(st, defaults)
+                task = prepare_next(st, [] if st.review else defaults)  # a review: no commits, pushes or PRs
                 if task is None:
                     if ran:
                         st.last_event = "waiting" if st.needs_at_end else "done"  # held end tasks

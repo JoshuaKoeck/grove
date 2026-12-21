@@ -13,6 +13,7 @@
 Coding agents on several features of your repositories at once, side by side, in your browser. grove runs on your computer (or on one that stays on) and you open it as a web page: it looks and types like a dev tool.
 
 - **Features, from a name.** **+ New feature**, type a name: grove makes its branch, here and on your remote (`git push -u`), and a folder of its own for it (a git worktree), so agents never get in each other's way.
+- **Reviews, too.** **◇ Review a PR or branch**, click one: the agent reads it and tells you what it thinks (bugs, risks, missing tests, with file and line). A review never commits or pushes anything, and its agent only reads.
 - **A queue of tasks per feature.** Prompts for the agent and shell commands run one after another in the background, continuing the same agent conversation (Claude Code, Codex, OpenCode, or any CLI you add). They keep running when you close the tab.
 - **Default tasks that run for you**: when a feature is made, before or after each prompt, and when you're done (commit → push → watch CI). If CI fails, grove can hand the failure to the agent, let it fix it, and run the end tasks again.
 - **Real terminals in the page.** Chats, a feature's agent and its shell are real terminals ([xterm.js](https://xtermjs.org), drawn on the GPU), typing goes straight to the program, and they keep running while you look at something else, or close the tab.
@@ -61,6 +62,7 @@ The first time, grove asks which coding agent you use. After that:
 | --- | --- | --- |
 | See every feature | **▦ Overview** (sidebar) | `v` |
 | A new feature | **+ New feature**: a name, and (optionally) its first tasks | `n` |
+| Review a pull request or branch | **◇ Review a PR or branch**: click one (or type `#12`, its link, or a branch), **Start review** | `R` |
 | Open a feature | click it in the sidebar or on the overview | `[` `]` step through them |
 | Tell the agent what to do | the box under the conversation, Enter (Shift+Enter: a new line). With `!` in front it's a shell command, as in Claude Code. Paste or drop images to send them along | `a` |
 | Run / pause / stop the queue | **▶ Run** · **‖ Pause** · **■ Stop**, above the box | `r` `p` `x` |
@@ -97,6 +99,20 @@ grove ls                                         # every feature and its queue
 grove config                                     # where the config files are
 grove update                                     # install the newest grove
 ```
+
+## Reviews
+
+**◇ Review a PR or branch** (or **Review** at the top of the new-feature dialog) lists the repository's open pull requests (with GitHub's CLI) and its branches, newest first. Click one and **Start review**; you can name something to look at especially. Typing works too: `#12`, a pull request's link, or a branch's name.
+
+grove puts it in a folder of its own at that commit, with no branch of its own, and the agent reviews what it changes compared with its base branch: what goes wrong where (file and line), and what it would do instead. Ask it more in the box as in any feature. **↻ Get the latest** moves the review to the newest commits (a pull request that got more since); then ask for another look.
+
+What makes it a review:
+
+- **Nothing is committed or pushed.** None of the default tasks run in it (no commit, push, pull request or CI), and grove refuses to push from it.
+- **The agent only reads**: its `access_read` line (for Claude Code, no shell and no edits; Codex's read-only sandbox; OpenCode's plan agent). Before each prompt grove writes what changed (the commits, the files, the diff) to a file in its state folder for the agent to read, since a read-only agent can't run git.
+- Your own `!` commands still run, like `!npm test`.
+
+Removing a review takes only its folder: what it reviewed stays where it is.
 
 ## Chats
 
@@ -298,6 +314,7 @@ src/grove/
   tools.py        the CLIs grove runs: found, installed, signed in
   runner.py       background queue runner (one detached process per feature)
   actions.py      making and removing features, and the queue's operations, independent of the page
+  review.py       reviews: a pull request or branch in a folder of its own, read by the agent, never pushed
   formatters.py   readable output for Claude's stream-json (its text marked as Markdown, its tool calls styled)
   recommend.py    ✨ the agent suggests default tasks and settings; you apply them
   ci.py           grove ci-wait

@@ -420,6 +420,8 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(g.files(r, w))
             if name == "branches":
                 return self._json(g.branches(r))
+            if name == "review":
+                return self._json(g.review_choices(r))
             if name == "deploy":
                 return self._json(g.deploy_info(r, w))
             if name == "tools":

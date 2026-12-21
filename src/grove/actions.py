@@ -188,7 +188,7 @@ def add_task(
     hold = holds_end_tasks(repo, settings)
     with store.edit(wt_path) as st:
         st.tasks.append(task)
-        st.hold = st.hold or hold
+        st.hold = (st.hold or hold) and not st.review  # a review has no end tasks to hold
         paused = st.paused
     should_start = settings.autostart and not paused if start is None else start
     if should_start:

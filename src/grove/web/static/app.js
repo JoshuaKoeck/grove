@@ -363,11 +363,12 @@ function renderSide() {
       featureDot(f),
       h("div.grow",
         h("div.name", f.pinned ? h("span.star", "★ ") : null, f.main ? f.branch || f.name : f.name),
-        h("div.sub", f.main ? "main checkout" : "⎇ " + f.branch)),
+        h("div.sub", f.main ? "main checkout" : f.review ? "◇ review of " + f.review.what : "⎇ " + f.branch)),
       f.total ? h("span.meta", `${f.done}/${f.total}`) : null,
       f.main ? null : h("button.ghost.icon.x", { title: "Remove this feature… (Delete)", onclick: (e) => { e.stopPropagation(); removeFeatureDialog(f); } }, "✕")));
   }
-  feats.append(h("div.item.new", { onclick: newFeatureDialog }, h("span.glyph", "+"), h("span", "New feature")));
+  feats.append(h("div.item.new", { onclick: newFeatureDialog, title: "A new branch, and the agent builds it (n)" }, h("span.glyph", "+"), h("span", "New feature")),
+    h("div.item.new", { onclick: reviewDialog, title: "A pull request or branch the agent reads and reviews: nothing is pushed (R)" }, h("span.glyph", "◇"), h("span", "Review a PR or branch")));
   scroll.append(feats);
 
   const chats = h("div.side-sec", h("div.side-head", h("span", "Chats"), h("button.ghost", { onclick: () => chatDialog(), title: "New chat (c)" }, "+")));
@@ -451,6 +452,7 @@ function overviewView() {
   const el = h("div.view",
     h("div.view-head", h("h1", h("span.path", "~/"), h("span.t", ""), h("i.caret")), h("div.tools",
       h("button", { onclick: () => chatDialog() }, "New chat", h("span.k", "c")),
+      h("button", { onclick: reviewDialog }, "◇ Review", h("span.k", "R")),
       h("button.primary", { onclick: newFeatureDialog }, "+ New feature", h("span.k", "n")))),
     h("div.overview", warn, h("h2", "Features"), cards));
   // a soft light follows the pointer over the cards
@@ -477,7 +479,7 @@ function overviewView() {
         return h("div.card" + (f.running ? ".running" : "") + (f.asks.length ? ".asking" : ""), { onclick: () => go({ kind: "feature", wt: f.key }) },
           h("div.top", featureDot(f), h("span.name", f.pinned ? "★ " : "", f.main ? f.branch || f.name : f.name), h("span.grow"),
             f.changed ? h("span.pill.amber", `±${f.changed}`) : null, f.ahead ? h("span.pill.blue", `↑${f.ahead}`) : null),
-          h("div.branch", f.main ? "main checkout · " + f.path : "⎇ " + f.branch),
+          h("div.branch", f.main ? "main checkout · " + f.path : f.review ? "◇ review" + (f.review.branch ? " of ⎇ " + f.review.branch : "") + " · nothing is pushed" : "⎇ " + f.branch),
           h("div.act" + (cls ? "." + cls : ""), f.activity || (f.total ? "All done." : "Nothing queued yet.")),
           f.total ? h("div.bar", h("i", { style: { width: `${Math.round((100 * f.done) / f.total)}%` } })) : null,
           h("div.foot", h("span", f.agent_label), f.total ? h("span", `${f.done}/${f.total} done`) : null, f.paused ? h("span", "paused") : null));
@@ -606,15 +608,23 @@ function featureView(wt) {
   // ---- the header: its name and branch, the agent, and what to open
   function drawHead(f) {
     const agentOpen = f.terms.agent && G.st.terms.find((t) => t.id === f.terms.agent)?.alive;
-    const sig = JSON.stringify([f.name, f.branch, f.changed, f.ahead, f.upstream, f.pinned, f.agent, f.access, f.model, agentOpen, R().remote, f.main, f.has_access,
+    const sig = JSON.stringify([f.name, f.branch, f.review, f.changed, f.ahead, f.upstream, f.pinned, f.agent, f.access, f.model, agentOpen, R().remote, f.main, f.has_access,
       G.st.agents.map((a) => [a.key, a.installed]), f.asks.length, f.alive, f.paused, f.running, f.pending, f.failed, f.waiting, f.interrupted, f.session]);
     if (head.dataset.sig === sig) return;
     head.dataset.sig = sig;
     head.textContent = "";
-    const pills = h("div.pills", h("span.pill", "⎇ " + (f.branch || "detached")));
+    const rv = f.review;
+    const pills = h("div.pills", rv ? h("span.pill.violet", { title: "The agent only reads here, and nothing is committed or pushed" }, "◇ review · read only")
+      : h("span.pill", "⎇ " + (f.branch || "detached")));
+    if (rv) {
+      pills.append(rv.url ? h("a.pill", { href: rv.url, target: "_blank", rel: "noopener", title: "Open it on GitHub" }, `${rv.what} ↗`)
+        : h("span.pill", "⎇ " + rv.what));
+      pills.append(h("button.small.ghost", { title: "Its newest commits (a pull request that got more since)", onclick: () => act("review/update", { repo: G.repo, wt }, true)
+        .then((x) => toast(x.new ? `${plural(x.new, "new commit")}. Ask for another look in the box below.` : "It's the newest already."), (e) => toast(e.message, "error")) }, "↻ Get the latest"));
+    }
     if (f.changed) pills.append(h("span.pill.amber", { title: "Files changed, not committed" }, `±${f.changed} changed`));
     if (f.ahead) pills.append(h("span.pill.blue", { title: "Commits not pushed yet" }, `↑${f.ahead} to push`));
-    if (!f.main && R().remote && !f.upstream) pills.append(h("span.pill", { title: `The branch isn't on ${R().remote} yet` }, "local only"), h("button.small.ghost", { onclick: () => act("feature/publish", { repo: G.repo, wt }) }, `Push to ${R().remote}`));
+    if (!f.main && !rv && R().remote && !f.upstream) pills.append(h("span.pill", { title: `The branch isn't on ${R().remote} yet` }, "local only"), h("button.small.ghost", { onclick: () => act("feature/publish", { repo: G.repo, wt }) }, `Push to ${R().remote}`));
     head.append(
       h("h1", featureDot(f), h("span.t", { title: f.path, ondblclick: () => renameDialog(f) }, f.main ? f.branch || f.name : f.name), f.pinned ? h("span", { style: { color: "var(--star)" } }, "★") : null),
       pills,
@@ -684,8 +694,8 @@ function featureView(wt) {
     }
     qbar.hidden = !say.length && !btns.length;
     const at = r.at_end;
-    hold.hidden = !f.hold;
-    if (f.hold) {
+    hold.hidden = !f.hold || !!f.review;
+    if (f.hold && !f.review) {
       const hs = JSON.stringify([f.waiting, at]);
       if (hold.dataset.sig !== hs) {
         hold.dataset.sig = hs;
@@ -699,7 +709,8 @@ function featureView(wt) {
     if (r.after_each.length) parts.push("after each prompt: " + r.after_each.join(", "));
     if (r.at_end.length) parts.push("when done: " + r.at_end.join(" → "));
     if (r.base_moved?.length) parts.push("when main moves on: " + r.base_moved.join(", "));
-    defaults.textContent = (parts.join("  ·  ") || "no default tasks") + "  (edit)";
+    defaults.textContent = f.review ? "A review: nothing here is committed or pushed, and the agent only reads. (Your ! commands run as usual.)"
+      : (parts.join("  ·  ") || "no default tasks") + "  (edit)";
   }
 
   let tick = null;
@@ -735,7 +746,7 @@ function agentChip(f) {
   return h("button.chip" + (f.has_access && f.access === "all" ? ".warn" : ""), { onclick: (e) => agentMenu(e.currentTarget, f), title: "The agent for this feature, its model, and what it may do without asking (m: next model)" },
     h("span", { style: { color: "var(--primary)" } }, "✦"), f.agent_label,
     f.model ? h("span.muted", "· " + f.model) : null,
-    f.has_access && acc ? h("span.muted.acc", "· " + acc.label) : null, h("span.dd", "▾"));
+    f.review ? h("span.muted.acc", "· only reads") : f.has_access && acc ? h("span.muted.acc", "· " + acc.label) : null, h("span.dd", "▾"));
 }
 
 function agentMenu(anchor, f) {
@@ -751,7 +762,8 @@ function agentMenu(anchor, f) {
     for (const m of ["", ...models]) items.push({ label: m || `default (${f.agent_label}'s own)`, check: m === (f.model || ""), fn: () => setModel(f, m) });
   }
   items.push(null, { head: "May do without asking" });
-  if (!f.has_access) items.push({ note: `${f.agent_label}'s run line in config.toml has no {access}, so it decides this itself.` });
+  if (f.review) items.push({ note: "Only reading: it's a review. Nothing here is committed or pushed." });
+  else if (!f.has_access) items.push({ note: `${f.agent_label}'s run line in config.toml has no {access}, so it decides this itself.` });
   else {
     for (const a of G.st.access) {
       items.push({ label: a.label, check: a.key === f.access, sub: a.help[f.grove_prompts ? "grove_prompts" : ""], fn: () => {
@@ -829,7 +841,7 @@ function taskEntry(wt, io, grew, showChanges) {
     el.textContent = "";
     meta = h("span.status");
     if (isPrompt()) {
-      const changes = t.group === "user" && t.started && t.status !== "running" && t.status !== "skipped"
+      const changes = t.group === "user" && t.started && t.status !== "running" && t.status !== "skipped" && !feature(wt)?.review  // a review changes nothing
         ? h("a", { onclick: () => showChanges("task:" + t.id), title: "In the Changes tab" }, "What it changed") : null;
       el.append(h("div.said", t.auto ? h("span.who", "grove · " + (GROUPS[t.group] || t.group)) : null, h("div", t.text), pics()),
         log.el, h("div.meta", meta, changes, h("span.grow"), ops()));
@@ -930,7 +942,9 @@ function makeComposer(wt) {
     ta.className = shell ? "shell" : "";
     mode.className = "mode " + (shell ? "shell" : "prompt");
     mode.textContent = shell ? "$ shell command" : `✦ ${f?.agent_label || "agent"}`;
-    ta.placeholder = f?.running ? `What ${f.agent_label} should do next: it waits its turn…` : `Tell ${f?.agent_label || "the agent"} what to do… (paste or drop images to attach them)`;
+    ta.placeholder = f?.running ? `What ${f.agent_label} should do next: it waits its turn…`
+      : f?.review ? `Ask ${f.agent_label} about the code, or for another look… (! runs a command, like !npm test)`
+      : `Tell ${f?.agent_label || "the agent"} what to do… (paste or drop images to attach them)`;
     clip.hidden = shell;
     thumbs.classList.toggle("off", shell);
   }
@@ -1056,9 +1070,9 @@ function featureMenu(e, f) {
     ["Rename…", () => renameDialog(f)],
     ["New conversation", () => act("feature/fresh", { repo: G.repo, wt: f.key }).then(() => toast("The next prompt starts a fresh conversation")), "", !f.session],
     ["Open in your editor", () => act("feature/editor", { repo: G.repo, wt: f.key }).then((r) => r.term && go({ kind: "term", term: r.term }))],
-    ["Deploy to Alf…", () => deployDialog(f.key)],
+    ...(f.review ? [] : [["Deploy to Alf…", () => deployDialog(f.key)]]),
     null,
-    ["Remove feature…", () => removeFeatureDialog(f), "", f.main, "danger"],
+    [f.review ? "Remove review…" : "Remove feature…", () => removeFeatureDialog(f), "", f.main, "danger"],
   ];
   menu(e.currentTarget, items, e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : null);
 }
@@ -1746,14 +1760,23 @@ function confirmDialog(title, text, label, cls = "primary") {
   });
 }
 
-function newFeatureDialog() {
+function newFeatureDialog() { newDialog("build"); }
+function reviewDialog() { newDialog("review"); }
+
+/** New work: Build (a new branch, the default tasks, a pull request at the end) or Review (a pull
+ * request or branch the agent reads: nothing is committed or pushed). One dialog, a choice at the top. */
+function newDialog(kind) {
   const r = R();
   if (!r) { addRepoDialog(); return; }
-  // the dialog opens at once, so what you type right after n goes into the name; the branches follow
-  let info = { branches: [], current: "", prefix: "", remote: "" };
-  const name = h("input.big", { placeholder: "e.g. Login page redesign", autofocus: true, oninput: () => note() });
-  const base = h("select", h("option", { value: "" }, "…"));
   const agent = h("select", G.st.agents.map((a) => h("option", { value: a.key, selected: a.key === G.st.default_agent }, a.label + (a.installed ? "" : " (not installed)"))));
+  const seg = h("div.seg.kind");
+  const pane = h("div.kind-pane");
+  let d;
+
+  // ---- Build: the dialog opens at once, so what you type right after n goes into the name; the branches follow
+  let info = { branches: [], current: "", prefix: "", remote: "" };
+  const name = h("input.big", { placeholder: "e.g. Login page redesign", oninput: () => note() });
+  const base = h("select", h("option", { value: "" }, "…"));
   const first = h("textarea", { placeholder: "What should the agent do first? (optional; one task per line)", rows: 3 });
   const push = h("input", { type: "checkbox" });
   const pushText = h("span");
@@ -1775,19 +1798,80 @@ function newFeatureDialog() {
     pushRow.hidden = !info.remote;
     note();
   }, () => { base.replaceChildren(h("option", { value: "HEAD" }, "HEAD")); note(); });
-  dialog({
-    title: "New feature",
-    sub: "Name it: grove makes the branch, here and on the remote, and a folder (worktree) for it.",
-    body: [name, noteEl, h("div.grid2", h("label.field", h("span", "Start from"), base), h("label.field", h("span", "Agent"), agent)), h("label.field", h("span", "First tasks"), first), pushRow],
-    buttons: [{ label: "Cancel" }, { label: "Create feature", cls: "primary", fn: async (d) => {
-      if (!name.value.trim()) throw new Error("Give it a name.");
-      await loaded;
-      const res = await act("feature/new", { repo: G.repo, name: name.value.trim(), base: base.value, agent: agent.value, tasks: first.value.split("\n").filter((x) => x.trim()), push: push.checked }, true);
-      await refresh();
-      go({ kind: "feature", wt: res.wt });
-      setTimeout(() => current?.focusComposer?.(), 50);
-    } }],
+
+  // ---- Review: click a pull request or a branch (or type one), and it starts
+  const what = h("input.big", { placeholder: "#12, a pull request's link, or a branch", autocomplete: "off" });
+  const focus = h("input", { placeholder: "Anything to look at especially? (optional)" });
+  const picks = h("div.list.browse.picks");
+  let found = null, query = "", shown = [], at = -1;
+  const reviewNote = h("div.note", "In a folder of its own, at that commit. ", h("b", "Nothing there is committed or pushed"), ", and the agent only reads.");
+  what.addEventListener("input", () => { query = what.value.trim().toLowerCase().replace(/^#/, ""); at = -1; drawPicks(); });
+  what.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp" || !shown.length) return;
+    e.preventDefault();
+    at = Math.max(0, Math.min(shown.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)));
+    what.value = shown[at].what;
+    drawPicks();
   });
+  const choices = get("review", { repo: G.repo }).then((x) => { found = x; drawPicks(); }, (e) => { found = { prs: [], branches: [], error: e.message }; drawPicks(); });
+  function drawPicks() {
+    picks.textContent = "";
+    if (!found) { picks.append(h("div.li.muted", spinner(), "Looking for pull requests and branches…")); return; }
+    shown = [
+      ...found.prs.map((p) => ({ what: p.what, glyph: "⇄", name: `${p.what}  ${p.title}`, sub: [p.author, `${p.branch} → ${p.base}`, p.draft ? "draft" : ""].filter(Boolean).join(" · "), hay: `${p.number} ${p.title} ${p.branch} ${p.author}` })),
+      ...found.branches.map((b) => ({ what: b.what, glyph: "⎇", name: b.what, sub: [b.who, b.when, b.local ? "only on this computer" : ""].filter(Boolean).join(" · "), hay: `${b.what} ${b.who}` })),
+    ].filter((i) => !query || i.hay.toLowerCase().includes(query));
+    shown.forEach((i, n) => {
+      const on = what.value.trim() === i.what;
+      if (on) at = n;
+      picks.append(h("div.li" + (on ? ".on" : ""), { onclick: () => { what.value = i.what; at = n; drawPicks(); what.focus(); }, ondblclick: () => { what.value = i.what; startReview().catch((e) => d.err(e.message)); }, title: "Click to pick it, double-click to start" },
+        h("span.glyph", i.glyph), h("div.grow", h("span", i.name), h("small", i.sub))));
+    });
+    if (!shown.length) picks.append(h("div.li.muted", found.error || (query ? "Nothing here matches: Start review looks for it on the remote." : `No pull requests or branches besides ${found.base}.`)));
+    if (found.gh === "missing") picks.append(h("div.li.muted", h("span.grow", "Open pull requests show here with GitHub's CLI (gh). Typing #12 works without it."), h("button.small", { onclick: () => { d.close(); toolsDialog(); } }, "Install it")));
+    if (found.gh === "error") picks.append(h("div.li.muted", "GitHub's CLI couldn't list the pull requests (signed in? gh auth login). Typing #12 works anyway."));
+    picks.querySelector(".li.on")?.scrollIntoView({ block: "nearest" });
+  }
+  async function startReview() {
+    if (!what.value.trim()) throw new Error("Pick a pull request or a branch, or type one.");
+    await choices;
+    const btn = d.dlg.querySelector("footer button.primary");
+    if (btn) btn.textContent = `Getting ${what.value.trim()}…`;
+    let res;
+    try { res = await act("feature/new", { repo: G.repo, kind: "review", what: what.value.trim(), agent: agent.value, focus: focus.value.trim() }, true); }
+    finally { if (btn) btn.textContent = "Start review"; }
+    d.close();
+    await refresh();
+    go({ kind: "feature", wt: res.wt });
+  }
+
+  function draw() {
+    seg.replaceChildren(
+      h("button" + (kind === "build" ? ".on" : ""), { onclick: () => { kind = "build"; draw(); }, title: "n" }, "+ Build"),
+      h("button" + (kind === "review" ? ".on" : ""), { onclick: () => { kind = "review"; draw(); }, title: "R" }, "◇ Review"));
+    const review = kind === "review";
+    d.dlg.querySelector("header h3").textContent = review ? "Review" : "New feature";
+    d.dlg.querySelector("header .sub").textContent = review
+      ? "Pick a pull request or a branch: the agent reads it and tells you what it thinks."
+      : "Name it: grove makes the branch, here and on the remote, and a folder (worktree) for it.";
+    pane.replaceChildren(...(review
+      ? [what, picks, reviewNote, h("div.grid2", h("label.field", h("span", "Look at especially"), focus), h("label.field", h("span", "Agent"), agent))]
+      : [name, noteEl, h("div.grid2", h("label.field", h("span", "Start from"), base), h("label.field", h("span", "Agent"), agent)), h("label.field", h("span", "First tasks"), first), pushRow]));
+    if (review) drawPicks();
+    d.setButtons([{ label: "Cancel" }, review
+      ? { label: "Start review", cls: "primary", fn: async () => { await startReview(); return true; } }
+      : { label: "Create feature", cls: "primary", fn: async () => {
+        if (!name.value.trim()) throw new Error("Give it a name.");
+        await loaded;
+        const res = await act("feature/new", { repo: G.repo, name: name.value.trim(), base: base.value, agent: agent.value, tasks: first.value.split("\n").filter((x) => x.trim()), push: push.checked }, true);
+        await refresh();
+        go({ kind: "feature", wt: res.wt });
+        setTimeout(() => current?.focusComposer?.(), 50);
+      } }]);
+    (review ? what : name).focus();
+  }
+  d = dialog({ title: "New feature", sub: " ", body: [seg, pane] });
+  draw();
 }
 
 async function removeFeatureDialog(f) {
@@ -1802,12 +1886,13 @@ async function removeFeatureDialog(f) {
   if (info.changed) warn.push(h("div.warn", `${plural(info.changed, "file")} changed and not committed: they're lost.`), h("label.check", force, h("span", "Yes, throw those changes away")));
   if (lose) warn.push(h("div.warn", `${plural(lose, "commit")} only on ${info.branch} (not pushed, not merged): the branch stays unless you tick deleting it, and then ${lose === 1 ? "it's" : "they're"} lost.`));
   const safe = !warn.length;
-  if (safe) warn.push(h("p", "Nothing is lost: no uncommitted changes, and its commits are on other branches too."));
+  if (safe) warn.push(h("p", f.review ? "Nothing is lost: only the review's folder goes. What it reviewed stays where it is."
+    : "Nothing is lost: no uncommitted changes, and its commits are on other branches too."));
   const d = dialog({
     title: `Remove ${f.name}?`,
     sub: f.path,
-    body: [...warn, h("label.check", delBranch, h("span", `Delete the branch ${info.branch} here`)),
-      info.remote && info.upstream ? h("label.check", delRemote, h("span", `Delete it on ${info.remote} too (an open pull request from it closes)`)) : null],
+    body: [...warn, info.branch ? h("label.check", delBranch, h("span", `Delete the branch ${info.branch} here`)) : null,
+      info.branch && info.remote && info.upstream ? h("label.check", delRemote, h("span", `Delete it on ${info.remote} too (an open pull request from it closes)`)) : null],
     buttons: [{ label: "Cancel" }, { label: "Remove", cls: "danger solid", fn: async () => {
       if (info.changed && !force.checked) throw new Error("Tick the box to throw the changes away, or commit them first.");
       await act("feature/remove", { repo: G.repo, wt: f.key, force: force.checked || !!info.changed || (lose > 0 && delBranch.checked), delete_branch: delBranch.checked, delete_remote: delRemote.checked }, true);
@@ -2084,7 +2169,7 @@ function helpDialog() {
   dialog({ title: "How grove works", wide: true, body: [
     h("p", "A feature is a branch with a folder of its own (a git worktree). Each has a queue: prompts for the agent (✦) and shell commands ($), run one after the other. Default tasks go around them: after each prompt (tests, say) and when the queue is done (commit, push, CI)."),
     h("p", "When an agent needs your OK or asks something, it lands in the inbox in the bottom right corner: every feature's, one after the other. The conversation shows what you asked and what it said and did. Beside it, once they have something: Changes (what it changed, per prompt), Preview (your dev server), Files (what it showed you). ! in front of a line runs a shell command. Open the agent or a shell for a real terminal."),
-    h("div.list", k(["n"], "New feature"), k(["c"], "New chat"), k(["a"], "Add a task (the box below the queue)"), k(["i"], "Show or tuck away the inbox (what's waiting for you)"), k(["r"], "Run the queue"), k(["p"], "Pause after the current task"), k(["x"], "Stop now"),
+    h("div.list", k(["n"], "New feature"), k(["R"], "Review a pull request or a branch"), k(["c"], "New chat"), k(["a"], "Add a task (the box below the queue)"), k(["i"], "Show or tuck away the inbox (what's waiting for you)"), k(["r"], "Run the queue"), k(["p"], "Pause after the current task"), k(["x"], "Stop now"),
       k(["o"], "Open the agent here"), k(["m"], "Next model for this feature (default, opus, sonnet…)"), k(["t"], "A shell here"), k(["1", "–", "4"], "The conversation, Changes, Preview, Files"), k(["[", "]"], "Previous / next feature"), k(["Delete"], "Remove this feature…"), k(["v"], "Overview"), k(["s"], "Settings"),
       k(["f"], "Full screen: no top bar, the sidebar stays (b hides it; Esc leaves)"), k([MOD, "Shift", "F"], "Full screen, also from a terminal"), k(["b"], "Show or hide the sidebar"),
       k(["Shift", "Enter"], "In a terminal: a new line (Claude Code, Codex)"), k([MOD, "+ / −"], "In a terminal: bigger / smaller text")),
@@ -2216,7 +2301,7 @@ function renderStatus() {
   const fs = r?.features || [];
   const running = fs.filter((f) => f.running), asking = fs.filter((f) => f.asks.length), failed = fs.filter((f) => f.failed || f.interrupted);
   const here = G.view.kind === "feature" ? feature(G.view.wt) : null;
-  const sig = JSON.stringify([G.live, r?.name, here?.branch, running.map((f) => f.key), asking.map((f) => f.key), failed.map((f) => f.key), isZen(), st?.terms.filter((t) => t.alive).length]);
+  const sig = JSON.stringify([G.live, r?.name, here?.branch, here?.review?.what, running.map((f) => f.key), asking.map((f) => f.key), failed.map((f) => f.key), isZen(), st?.terms.filter((t) => t.alive).length]);
   if (bar.dataset.sig === sig) return;
   bar.dataset.sig = sig;
   bar.textContent = "";
@@ -2224,7 +2309,7 @@ function renderStatus() {
   const goTo = (list) => () => { if (list.length) go({ kind: "feature", wt: (list.find((f) => f.key !== G.view.wt) || list[0]).key }); };
   bar.append(seg("", { title: G.live ? "Connected to grove: what you see is live" : "Not connected to grove: trying again" },
     G.live ? h("span.dot.live") : h("span.dot.fail"), h("span" + (G.live ? "" : ".red"), G.live ? "live" : "offline")));
-  if (r) bar.append(seg("", { title: r.path || "" }, h("span.faint", "~/"), r.name, here ? h("span.faint", " ⎇ " + (here.branch || "detached")) : null));
+  if (r) bar.append(seg("", { title: r.path || "" }, h("span.faint", "~/"), r.name, here ? h("span.faint", here.review ? " ◇ review of " + here.review.what : " ⎇ " + (here.branch || "detached")) : null));
   if (running.length) bar.append(seg(".click.amber", { onclick: goTo(running), title: running.map((f) => f.name).join(", ") }, spinner(), `${running.length} running`));
   if (asking.length) bar.append(seg(".click.amber", { onclick: () => openInbox(), title: asking.map((f) => f.name).join(", ") }, "?", `${plural(asking.length, "feature")} waiting for you`));
   if (failed.length) bar.append(seg(".click.red", { onclick: goTo(failed), title: failed.map((f) => f.name).join(", ") }, "✗", `${failed.length} failed`));
@@ -2421,7 +2506,7 @@ document.addEventListener("keydown", (e) => {
   const f = G.view.kind === "feature" ? feature(G.view.wt) : null;
   const body = f ? { repo: G.repo, wt: f.key } : null;
   const keys = {
-    n: newFeatureDialog, c: () => chatDialog(), v: () => go({ kind: "overview" }), s: () => go({ kind: "settings" }), "?": helpDialog,
+    n: newFeatureDialog, R: reviewDialog, c: () => chatDialog(), v: () => go({ kind: "overview" }), s: () => go({ kind: "settings" }), "?": helpDialog,
     a: () => current?.focusComposer?.(), i: () => toggleInbox(),
     r: () => body && act("queue/run", body), p: () => body && act("queue/pause", body), x: () => body && act("queue/stop", body),
     o: () => f && openAgent(f), m: () => f && cycleModel(f), t: () => body && openTerm({ kind: "shell", ...body }, f.key), P: () => body && act("feature/pin", body),

@@ -67,7 +67,7 @@ def cmd_add(argv: list[str]) -> int:
     hold = actions.holds_end_tasks(repo, load_settings())
     with store.edit(wt.path) as st:
         st.tasks.append(task)
-        st.hold = st.hold or hold
+        st.hold = (st.hold or hold) and not st.review  # a review has no end tasks to hold
         paused = st.paused
     print(f"queued in {wt.name}: {task.title}")
     if not a.no_start and load_settings().autostart and not paused:

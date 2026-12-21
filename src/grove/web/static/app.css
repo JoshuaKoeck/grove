@@ -657,3 +657,20 @@ button.chip.warn .acc { color: var(--amber); }
   body.side-open #side { display: flex; box-shadow: 0 0 0 1px var(--border), 12px 0 0 rgba(0, 0, 0, .35); animation: appear .06s steps(1) both; }
   .view-head .tools { margin-left: 0; }
 }
+
+/* Build | Review: the choice at the top of the "new" dialog */
+.dlg .seg.kind { display: flex; width: 100%; }
+.dlg .seg.kind button { flex: 1; height: 30px; font-weight: 600; }
+.dlg .kind-pane { display: flex; flex-direction: column; gap: 10px; }
+.dlg .picks { max-height: 230px; }
+.dlg .picks .li { gap: 9px; }
+.dlg .picks .li .glyph { color: var(--faint); width: 12px; text-align: center; flex: none; }
+.dlg .picks .li .grow { min-width: 0; }
+.dlg .picks .li .grow > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dlg .picks .li.on { background: var(--sel); box-shadow: inset 2px 0 0 var(--violet); }
+.dlg .picks .li.on .glyph { color: var(--violet); }
+.dlg .picks .li.muted { cursor: default; gap: 8px; }
+.dlg .picks .li.muted:hover { background: none; }
+.pill.violet { color: var(--violet); border-color: rgba(187, 154, 247, .4); }
+a.pill { text-decoration: none; }
+a.pill:hover { color: var(--fg); border-color: var(--border-hi); }

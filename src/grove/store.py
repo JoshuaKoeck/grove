@@ -113,6 +113,7 @@ class WtState:
     base_seen: str = ""  # the base branch's commit grove last checked this feature against
     asks: list[dict] = field(default_factory=list)  # the agent's open questions and permission prompts
     allow: list[dict] = field(default_factory=list)  # "always allow" answers, for this worktree
+    review: dict = field(default_factory=dict)  # a review (review.py): what it's of. Empty: building something
     tasks: list[Task] = field(default_factory=list)
 
     def task(self, task_id: str) -> Task | None:

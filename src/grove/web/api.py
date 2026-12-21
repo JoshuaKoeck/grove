@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import quote
 
-from .. import actions, alf, approvals, chats, compat, computer, config, git, recommend, runner, tools, update
+from .. import actions, alf, approvals, chats, compat, computer, config, git, recommend, review, runner, tools, update
 from ..config import ACCESS, DefaultTask, load_default_tasks, load_settings
 from ..store import DONE, FAILED, PENDING, RUNNING, Store, image_name, key_for
 from . import preview
@@ -407,6 +407,7 @@ class Grove:
             "terms": terms,
             # what the tabs beside the conversation have (they show once they have something)
             "commits": self._commits.get(w.path, 0),
+            "review": st.review or None,  # a review: what it's of (nothing's committed or pushed there)
             "pages": pages,
             "files": len(shown) - pages + self._images.get(w.path, 0),
         }
@@ -831,6 +832,14 @@ class Grove:
     def do_feature_new(self, body: dict) -> dict:
         c = self.ctx(str(body.get("repo", "")))
         settings = self.settings()
+        if body.get("kind") == "review":
+            agent = str(body.get("agent") or "") or settings.agent(None).key
+            try:
+                path = review.start(c.repo, settings, c.remote, str(body.get("what", "")), agent, str(body.get("focus", "")))
+            except review.ReviewError as e:
+                raise Problem(str(e)) from e
+            c.worktrees(fresh=True)
+            return {"wt": key_for(path)}
         title = str(body.get("name", "")).strip()
         if not title:
             raise Problem("Give the feature a name.")
@@ -867,6 +876,8 @@ class Grove:
 
     def do_feature_publish(self, body: dict) -> dict:
         c, w = self._c_w(body)
+        if c.store.load(w.path).review:
+            raise Problem("A review is never pushed.")
         if not c.remote:
             raise Problem("This repository has no remote to push to.")
         st = c.store.load(w.path)
@@ -893,6 +904,18 @@ class Grove:
         c.worktrees(fresh=True)
         self.notice(f"Removed {st.title or w.name}.")
         return {}
+
+    def do_review_update(self, body: dict) -> dict:
+        """A review's newest commits (a pull request that got more since)."""
+        c, w = self._c_w(body)
+        try:
+            return {"new": review.update(c.repo, c.remote, w.path)}
+        except review.ReviewError as e:
+            raise Problem(str(e)) from e
+
+    def review_choices(self, rid: str) -> dict:
+        c = self.ctx(rid)
+        return review.choices(c.repo, c.remote)
 
     def do_feature_info(self, body: dict) -> dict:
         """Before removing: what would be lost."""
@@ -924,6 +947,8 @@ class Grove:
         level = str(body.get("access", ""))
         if level not in ACCESS:
             raise Problem("No such access level.")
+        if c.store.load(w.path).review:
+            raise Problem("A review's agent only reads.")
         with c.store.edit(w.path) as st:
             st.access = level
         return {}
