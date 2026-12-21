@@ -257,7 +257,7 @@ def execute(
         template = agent.run_continue if st.session else agent.run
         level = access_level(st, settings) if agent.has_access else settings.default_access
         access = shlex.split(agent.read_only if level == "read" else agent.access.get(level, ""))
-        extra = agent.model_argv(st.model)
+        extra = agent.model_argv(st.model) + agent.effort_argv(st.effort)
         prompt = prompt_of(task)
         if task.images:
             extra += agent.attach_argv(str(Path(task.images[0]).parent))
@@ -272,7 +272,7 @@ def execute(
             extra += approvals.claude_args(repo.root, wt_path, task.id)
         argv = compat.resolve_exe(build_argv(template, prompt, access=access)) + extra
         formatter = make_formatter(agent.output, wt_path)
-        model = f" · {st.model}" if agent.model_argv(st.model) else ""
+        model = (f" · {st.model}" if agent.model_argv(st.model) else "") + (f" · {st.effort}" if agent.effort_argv(st.effort) else "")
         header = f"▶ {agent.label}{model}{' (continuing conversation)' if st.session else ''}\n{task.text}\n"
         if task.images:
             header += "📎 " + ", ".join(image_name(p) for p in task.images) + "\n"

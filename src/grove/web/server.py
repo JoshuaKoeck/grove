@@ -422,6 +422,8 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(g.branches(r))
             if name == "review":
                 return self._json(g.review_choices(r))
+            if name == "models":
+                return self._json(g.models_info(query.get("agent", ""), bool(query.get("refresh"))))
             if name == "deploy":
                 return self._json(g.deploy_info(r, w))
             if name == "tools":

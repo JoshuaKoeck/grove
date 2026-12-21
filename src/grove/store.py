@@ -108,6 +108,7 @@ class WtState:
     last_event: str = ""
     access: str = ""  # "" = the default_access setting
     model: str = ""  # "" = the agent's own default
+    effort: str = ""  # "" = the model's own
     hold: bool = False  # end tasks wait for "Done adding"
     fails_in_row: int = 0  # failures with nothing done in between: 3 pause the queue, even when it keeps going
     base_seen: str = ""  # the base branch's commit grove last checked this feature against

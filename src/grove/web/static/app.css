@@ -674,3 +674,15 @@ button.chip.warn .acc { color: var(--amber); }
 .pill.violet { color: var(--violet); border-color: rgba(187, 154, 247, .4); }
 a.pill { text-decoration: none; }
 a.pill:hover { color: var(--fg); border-color: var(--border-hi); }
+
+/* the agent button: its model and effort, cut short; the menu's effort row; the model list to search */
+button.chip.agent .mdl { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1100px) { button.chip.agent .mdl { max-width: 11ch; } }
+@media (max-width: 600px) { button.chip.agent .mdl { max-width: 7ch; } .view-head .tools .lbl { display: none; } }
+.mseg { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px 6px 6px; }
+.mseg button.small { padding: 3px 5px; }
+.mseg button.on { color: var(--bg); background: var(--fg); border-color: var(--fg); }
+.dlg.menu > input { width: calc(100% - 8px); margin: 0 4px 4px; }
+.dlg.menu .picks { max-height: 300px; overflow-y: auto; }
+.dlg.menu .picks .li { display: flex; gap: 8px; align-items: center; padding: 4px 8px; cursor: pointer; }
+.dlg.menu .picks .li .grow > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

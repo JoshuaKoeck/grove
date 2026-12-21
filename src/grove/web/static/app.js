@@ -608,7 +608,9 @@ function featureView(wt) {
   // ---- the header: its name and branch, the agent, and what to open
   function drawHead(f) {
     const agentOpen = f.terms.agent && G.st.terms.find((t) => t.id === f.terms.agent)?.alive;
-    const sig = JSON.stringify([f.name, f.branch, f.review, f.changed, f.ahead, f.upstream, f.pinned, f.agent, f.access, f.model, agentOpen, R().remote, f.main, f.has_access,
+    knowModels(f.agent);
+    const sig = JSON.stringify([f.name, f.branch, f.review, f.changed, f.ahead, f.upstream, f.pinned, f.agent, f.access, f.model, f.effort, agentOpen, R().remote, f.main, f.has_access,
+      G.st.settings.default_access, MODELS[f.agent]?.at,
       G.st.agents.map((a) => [a.key, a.installed]), f.asks.length, f.alive, f.paused, f.running, f.pending, f.failed, f.waiting, f.interrupted, f.session]);
     if (head.dataset.sig === sig) return;
     head.dataset.sig = sig;
@@ -620,7 +622,7 @@ function featureView(wt) {
       pills.append(rv.url ? h("a.pill", { href: rv.url, target: "_blank", rel: "noopener", title: "Open it on GitHub" }, `${rv.what} ↗`)
         : h("span.pill", "⎇ " + rv.what));
       pills.append(h("button.small.ghost", { title: "Its newest commits (a pull request that got more since)", onclick: () => act("review/update", { repo: G.repo, wt }, true)
-        .then((x) => toast(x.new ? `${plural(x.new, "new commit")}. Ask for another look in the box below.` : "It's the newest already."), (e) => toast(e.message, "error")) }, "↻ Get the latest"));
+        .then((x) => toast(x.new ? `${plural(x.new, "new commit")}. Ask for another look in the box below.` : "It's the newest already."), (e) => toast(e.message, "error")) }, "↻ Latest"));
     }
     if (f.changed) pills.append(h("span.pill.amber", { title: "Files changed, not committed" }, `±${f.changed} changed`));
     if (f.ahead) pills.append(h("span.pill.blue", { title: "Commits not pushed yet" }, `↑${f.ahead} to push`));
@@ -630,8 +632,8 @@ function featureView(wt) {
       pills,
       h("div.tools",
         agentChip(f),
-        h("button", { onclick: () => openAgent(f), title: "Talk to the agent yourself, in its own terminal: it continues this conversation (o)" }, agentOpen ? `● ${f.agent_label}` : `Open ${f.agent_label}`),
-        h("button.ghost", { onclick: () => openTerm({ kind: "shell", repo: G.repo, wt }, wt), title: "A shell in the feature's folder (t)" }, "$ Shell"),
+        h("button", { onclick: () => openAgent(f), title: `Talk to ${f.agent_label} yourself, in its own terminal: it continues this conversation (o)` }, agentOpen ? "● Open" : "Open"),
+        h("button.ghost", { onclick: () => openTerm({ kind: "shell", repo: G.repo, wt }, wt), title: "A shell in the feature's folder (t)" }, "$", h("span.lbl", " Shell")),
         h("button.ghost.icon", { onclick: (e) => featureMenu(e, f), title: "More" }, "⋯")));
   }
 
@@ -740,26 +742,48 @@ function featureView(wt) {
   return view;
 }
 
-/** The agent this feature's prompts go to, its model, and what it may do without asking: one button. */
+/** The agent this feature's prompts go to, its model and effort, and what it may do without asking: one
+ * button. It names the model and effort once you've picked them, and the access only when it isn't
+ * grove's usual (Allow all: in amber). */
 function agentChip(f) {
   const acc = G.st.access.find((a) => a.key === f.access);
-  return h("button.chip" + (f.has_access && f.access === "all" ? ".warn" : ""), { onclick: (e) => agentMenu(e.currentTarget, f), title: "The agent for this feature, its model, and what it may do without asking (m: next model)" },
+  const unusual = f.has_access && !f.review && f.access !== G.st.settings.default_access;
+  const title = `${f.agent_label} · ${f.model || "its default model"}${f.effort ? ` · effort ${f.effort}` : ""}` +
+    (f.review ? " · only reads" : f.has_access && acc ? ` · ${acc.label}` : "") + ". Click to change (m: next model)";
+  return h("button.chip.agent" + (f.has_access && f.access === "all" ? ".warn" : ""), { onclick: (e) => agentMenu(e.currentTarget, f), title },
     h("span", { style: { color: "var(--primary)" } }, "✦"), f.agent_label,
-    f.model ? h("span.muted", "· " + f.model) : null,
-    f.review ? h("span.muted.acc", "· only reads") : f.has_access && acc ? h("span.muted.acc", "· " + acc.label) : null, h("span.dd", "▾"));
+    f.model ? h("span.muted.mdl", "· " + modelName(f.agent, f.model)) : null, f.effort ? h("span.muted", "· " + f.effort) : null,
+    unusual && acc ? h("span.muted.acc", "· " + acc.label) : null, h("span.dd", "▾"));
 }
 
 function agentMenu(anchor, f) {
+  const a = G.st.agents.find((x) => x.key === f.agent);
+  const picks = a && (a.pick_model || a.pick_effort);
+  const got = picks ? MODELS[f.agent] : null;
   const items = [{ head: "Agent" }];
-  for (const a of G.st.agents) {
-    items.push({ label: a.label + (a.installed ? "" : " (not installed)"), check: a.key === f.agent, fn: () => {
-      if (a.key !== f.agent) act("feature/agent", { repo: G.repo, wt: f.key, agent: a.key }).then(() => toast(`${f.name} now uses ${a.label}. The next prompt starts a new conversation.`));
+  for (const x of G.st.agents) {
+    items.push({ label: x.label + (x.installed ? "" : " (not installed)"), check: x.key === f.agent, fn: () => {
+      if (x.key !== f.agent) act("feature/agent", { repo: G.repo, wt: f.key, agent: x.key }).then(() => toast(`${f.name} now uses ${x.label}. The next prompt starts a new conversation.`));
     } });
   }
-  const models = agentModels(f);
-  if (models.length) {
-    items.push(null, { head: "Model" });
-    for (const m of ["", ...models]) items.push({ label: m || `default (${f.agent_label}'s own)`, check: m === (f.model || ""), fn: () => setModel(f, m) });
+  if (picks && !got?.data) items.push(null, { note: `Asking ${f.agent_label} which models it has…` });
+  else if (picks) {
+    const { models, efforts, error } = got.data;
+    if (a.pick_model) {
+      items.push(null, { head: "Model" });
+      if (!models.length) items.push({ note: error ? `${f.agent_label} didn't say which models it has: ${error}` : `${f.agent_label} has no models to pick here.` });
+      else if (models.length <= 8) {
+        for (const m of [null, ...models]) items.push({ label: m ? m.name : `default (${f.agent_label}'s own)`, sub: m && m.name !== m.id ? m.id : "", check: (m?.id || "") === (f.model || ""), fn: () => setModel(f, m?.id || "") });
+      } else {
+        items.push({ label: f.model ? modelName(f.agent, f.model) : `default (${f.agent_label}'s own)`, sub: `Pick another of ${models.length}…`, fn: () => modelPicker(anchor, f, models) });
+      }
+    }
+    const per = f.model ? models.find((m) => m.id === f.model)?.efforts || [] : efforts;
+    if (a.pick_effort && per.length) {
+      items.push(null, { head: "Effort: how hard it thinks" }, { seg: [["", "default"], ...per.map((e) => [e, e])], value: f.effort || "", fn: (e) => setEffort(f, e) });
+    } else if (a.pick_effort && models.some((m) => m.efforts.length)) {
+      items.push(null, { head: "Effort: how hard it thinks" }, { note: f.model ? "This model has no efforts to pick." : "Each model has its own: pick a model first." });
+    }
   }
   items.push(null, { head: "May do without asking" });
   if (f.review) items.push({ note: "Only reading: it's a review. Nothing here is committed or pushed." });
@@ -772,7 +796,39 @@ function agentMenu(anchor, f) {
       } });
     }
   }
-  menu(anchor, items, null, 320);
+  const m = menu(anchor, items, null, 320);
+  if (picks && (!got?.data || got.stale)) {
+    const had = !!got?.data;  // shown already: a fresher list waits for the next time it opens
+    loadModels(f.agent).then(() => { if (m.box.isConnected && !had) { m.close(); agentMenu(anchor, feature(f.key) || f); } });
+  }
+}
+
+/** A long list of models (OpenCode's, with every provider you're signed in to): type to find one. */
+function modelPicker(anchor, f, models) {
+  const all = [{ id: "", name: `default (${f.agent_label}'s own)` }, ...models];
+  const input = h("input", { placeholder: `Find a model (${models.length})…`, spellcheck: false, autocomplete: "off" });
+  const list = h("div.list.picks");
+  const m = menu(anchor, [{ head: "Model" }], null, 360);
+  m.box.append(input, list);
+  let shown = [], on = 0;
+  const pick = (x) => { m.close(); setModel(f, x.id); };
+  function draw() {
+    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    shown = all.filter((x) => words.every((w) => (x.id + " " + x.name).toLowerCase().includes(w)));
+    on = Math.min(on, Math.max(0, shown.length - 1));
+    list.textContent = "";
+    shown.forEach((x, i) => list.append(h("div.li" + (i === on ? ".on" : ""), { onclick: () => pick(x) },
+      h("span.ck", x.id === (f.model || "") ? "✓" : ""), h("span.grow", h("span", x.name), x.id && x.name !== x.id ? h("span.msub", x.id) : null))));
+    if (!shown.length) list.append(h("div.mnote", "No model has that in its name."));
+    list.querySelector(".on")?.scrollIntoView({ block: "nearest" });
+  }
+  input.addEventListener("input", () => { on = 0; draw(); });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); on = Math.max(0, Math.min(shown.length - 1, on + (e.key === "ArrowDown" ? 1 : -1))); draw(); }
+    else if (e.key === "Enter" && shown[on]) { e.preventDefault(); pick(shown[on]); }
+  });
+  draw();
+  input.focus();
 }
 
 const STATUS = { pending: "·", done: "✓", failed: "✗", skipped: "–" };
@@ -1092,6 +1148,10 @@ function menu(anchor, items, at = null, width = 220) {
     if (!it) { box.append(h("div", { style: { borderTop: "1px solid var(--border)", margin: "4px 0" } })); continue; }
     if (it.head) { box.append(h("div.mhead", it.head)); continue; }
     if (it.note) { box.append(h("div.mnote", it.note)); continue; }
+    if (it.seg) {  // a row of small choices: { seg: [[value, label]…], value, fn(value) }
+      box.append(h("div.mseg", it.seg.map(([v, label]) => h("button.small" + (v === it.value ? ".on" : ".ghost"), { onclick: () => { close(); it.fn(v); } }, label))));
+      continue;
+    }
     const o = Array.isArray(it) ? { label: it[0], fn: it[1], key: it[2], disabled: it[3], cls: it[4] } : it;
     box.append(h("div.item" + (o.cls ? "." + o.cls : ""), { style: { minHeight: "28px", color: o.cls === "danger" ? "var(--red)" : "", opacity: o.disabled ? ".4" : "", pointerEvents: o.disabled ? "none" : "" }, onclick: () => { close(); o.fn(); } },
       checks ? h("span.ck", o.check ? "✓" : "") : null,
@@ -1099,6 +1159,7 @@ function menu(anchor, items, at = null, width = 220) {
   }
   document.body.append(box);
   setTimeout(() => { document.addEventListener("mousedown", out, true); document.addEventListener("keydown", esc, true); });
+  return { box, close };
 }
 
 // ---------------------------------------------------------------- Changes
@@ -2149,19 +2210,51 @@ async function suggestionsDialog() {
   refresh();
 }
 
-function agentModels(f) {
-  return G.st.agents.find((a) => a.key === f.agent)?.models || [];
+/** The models (and efforts) each agent offers, as grove asked its CLI: agent -> { data, at, stale }. */
+const MODELS = {};
+const MODELS_KEEP = 15 * 60e3;
+
+function loadModels(agent) {
+  const got = (MODELS[agent] ||= {});
+  if (got.loading) return got.loading;
+  got.loading = get("models", { agent }).then((data) => { got.data = data; got.at = Date.now(); got.stale = false; },
+    (e) => { got.data ||= { models: [], efforts: [], error: e.message }; })
+    .finally(() => { got.loading = null; });
+  return got.loading;
+}
+
+/** The models an agent offers, fetched once in a while (asking OpenCode takes a second). */
+function knowModels(agent) {
+  const a = G.st.agents.find((x) => x.key === agent);
+  if (!a || !a.installed || !(a.pick_model || a.pick_effort)) return;
+  const got = MODELS[agent];
+  if (got?.data && Date.now() - got.at > MODELS_KEEP) got.stale = true;
+  if (!got?.data || got.stale) loadModels(agent);
+}
+
+/** What people call it (GPT-6-Luna), or its id without the provider (opencode/big-pickle: big-pickle). */
+function modelName(agent, id) {
+  const m = MODELS[agent]?.data?.models.find((x) => x.id === id);
+  return m && m.name !== m.id ? m.name : id.split("/").pop();
 }
 
 function setModel(f, m) {
   if ((f.model || "") === m) return;
-  return act("feature/model", { repo: G.repo, wt: f.key, model: m }).then(() =>
-    toast(`${f.name}: the next prompt runs on ${m || f.agent_label + "'s default model"}.`));
+  return act("feature/model", { repo: G.repo, wt: f.key, model: m }).then((r) =>
+    toast(`${f.name}: the next prompt runs on ${m ? modelName(f.agent, m) : f.agent_label + "'s default model"}` +
+      (r.effort_reset ? `, at its own effort (it has no “${f.effort}”).` : ".")));
+}
+
+function setEffort(f, e) {
+  if ((f.effort || "") === e) return;
+  return act("feature/effort", { repo: G.repo, wt: f.key, effort: e }).then(() =>
+    toast(`${f.name}: the next prompt runs at ${e ? `effort ${e}` : "the model's own effort"}.`));
 }
 
 function cycleModel(f) {
-  const all = ["", ...agentModels(f)];
+  const all = ["", ...(MODELS[f.agent]?.data?.models || []).map((m) => m.id)];
   if (all.length > 1) setModel(f, all[(all.indexOf(f.model || "") + 1) % all.length]);
+  else knowModels(f.agent);
 }
 
 function helpDialog() {
@@ -2170,7 +2263,7 @@ function helpDialog() {
     h("p", "A feature is a branch with a folder of its own (a git worktree). Each has a queue: prompts for the agent (✦) and shell commands ($), run one after the other. Default tasks go around them: after each prompt (tests, say) and when the queue is done (commit, push, CI)."),
     h("p", "When an agent needs your OK or asks something, it lands in the inbox in the bottom right corner: every feature's, one after the other. The conversation shows what you asked and what it said and did. Beside it, once they have something: Changes (what it changed, per prompt), Preview (your dev server), Files (what it showed you). ! in front of a line runs a shell command. Open the agent or a shell for a real terminal."),
     h("div.list", k(["n"], "New feature"), k(["R"], "Review a pull request or a branch"), k(["c"], "New chat"), k(["a"], "Add a task (the box below the queue)"), k(["i"], "Show or tuck away the inbox (what's waiting for you)"), k(["r"], "Run the queue"), k(["p"], "Pause after the current task"), k(["x"], "Stop now"),
-      k(["o"], "Open the agent here"), k(["m"], "Next model for this feature (default, opus, sonnet…)"), k(["t"], "A shell here"), k(["1", "–", "4"], "The conversation, Changes, Preview, Files"), k(["[", "]"], "Previous / next feature"), k(["Delete"], "Remove this feature…"), k(["v"], "Overview"), k(["s"], "Settings"),
+      k(["o"], "Open the agent here"), k(["m"], "Next model for this feature (the agent button picks a model and its effort)"), k(["t"], "A shell here"), k(["1", "–", "4"], "The conversation, Changes, Preview, Files"), k(["[", "]"], "Previous / next feature"), k(["Delete"], "Remove this feature…"), k(["v"], "Overview"), k(["s"], "Settings"),
       k(["f"], "Full screen: no top bar, the sidebar stays (b hides it; Esc leaves)"), k([MOD, "Shift", "F"], "Full screen, also from a terminal"), k(["b"], "Show or hide the sidebar"),
       k(["Shift", "Enter"], "In a terminal: a new line (Claude Code, Codex)"), k([MOD, "+ / −"], "In a terminal: bigger / smaller text")),
   ], buttons: [appCard.installed() ? null : { left: h("button.small.ghost", { onclick: () => { appCard.again(); appCard.install(); }, title: "Its own window and icon, apart from the browser's tabs" }, "Install grove as an app") },

@@ -217,28 +217,35 @@ def test_what_the_tabs_beside_the_conversation_have(env, app):
 
 
 def test_the_model_toggle(env, app):
-    """A feature's model: one its agent offers, or the agent's default; a new agent starts on its own."""
+    """A feature's model and effort: ones its agent offers, or the agent's own; a new agent starts on its own."""
     c = Client(app)
     rid = repo_id(c)
     main = next(f for f in c.get("state", repo=rid)["repo"]["features"] if f["main"])
     body = {"repo": rid, "wt": main["key"]}
-    claude = next(a for a in c.get("state")["agents"] if a["key"] == "claude")
-    assert claude["models"] == ["opus", "sonnet", "haiku"]
-    assert next(a for a in c.get("state")["agents"] if a["key"] == "fake")["models"] == []
+    agents = {a["key"]: a for a in c.get("state")["agents"]}
+    assert agents["claude"]["pick_model"] and agents["claude"]["pick_effort"]
+    assert not agents["fake"]["pick_model"] and not agents["fake"]["pick_effort"]
+    offered = c.get("models", agent="claude")
+    assert [m["id"] for m in offered["models"]] == ["fable", "opus", "sonnet", "haiku"]
+    assert offered["efforts"] == ["low", "medium", "high", "xhigh", "max"] == offered["models"][1]["efforts"]
 
-    status, _ = c.post("feature/model", ok=False, model="opus", **body)  # the fake agent offers none
-    assert status == 400
+    for what, value in (("model", "opus"), ("effort", "high")):  # the fake agent offers none
+        status, _ = c.post(f"feature/{what}", ok=False, **{what: value}, **body)
+        assert status == 400
     c.post("feature/agent", agent="claude", **body)
     c.post("feature/model", model="opus", **body)
+    c.post("feature/effort", effort="high", **body)
     here = lambda: next(f for f in c.get("state", repo=rid)["repo"]["features"] if f["key"] == main["key"])
-    assert here()["model"] == "opus"
+    assert (here()["model"], here()["effort"]) == ("opus", "high")
     status, _ = c.post("feature/model", ok=False, model="gpt-9", **body)
     assert status == 400 and here()["model"] == "opus"
-    c.post("feature/model", model="", **body)  # back to Claude Code's default
-    assert here()["model"] == ""
+    status, _ = c.post("feature/effort", ok=False, effort="ultra", **body)
+    assert status == 400 and here()["effort"] == "high"
+    c.post("feature/model", model="", **body)  # back to Claude Code's default: it has that effort too
+    assert (here()["model"], here()["effort"]) == ("", "high")
     c.post("feature/model", model="haiku", **body)
     c.post("feature/agent", agent="fake", **body)  # another agent: its own default
-    assert here()["model"] == ""
+    assert (here()["model"], here()["effort"]) == ("", "")
 
 
 def test_the_page_hears_of_changes(app):

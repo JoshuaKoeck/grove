@@ -95,8 +95,13 @@ Find the cause and fix it. Do not disable or skip checks to make them pass.
 #   access_ask, access_auto, access_all - what {access} becomes at each access level
 #   access_read  - what {access} becomes when grove asks the agent to look at the repository
 #                  without changing anything (✨ Recommend: it suggests default tasks and settings)
-#   models       - the choices of a feature's Model toggle (empty = no toggle: the agent's default)
+#   models       - the models a feature can pick (empty = none: the agent's default)
+#   catalog      - instead of models: "opencode" or "codex", and grove asks that CLI which models
+#                  there are and their efforts (`opencode models --verbose`, `codex debug models`)
 #   model        - how the agent's CLI takes the chosen one; {model} becomes it
+#   efforts      - how hard it may think, to pick from (with a catalog: each model's own; these
+#                  are for the agent's default model)
+#   effort       - how the agent's CLI takes the chosen effort; {effort} becomes it
 #   attach       - lets it read the images attached to a prompt (kept in grove's state folder, outside
 #                  the worktree; the prompt lists their paths); {dir} becomes that folder
 #   grove_prompts - Claude Code only: when it wants to do something its permission mode
@@ -112,8 +117,10 @@ access_ask = "--permission-mode acceptEdits"
 access_auto = "--permission-mode auto"
 access_all = "--permission-mode bypassPermissions"
 access_read = "--permission-mode default --disallowedTools Bash,Edit,Write,MultiEdit,NotebookEdit"
-models = ["opus", "sonnet", "haiku"]
+models = ["fable", "opus", "sonnet", "haiku"]
 model = "--model {model}"
+efforts = ["low", "medium", "high", "xhigh", "max"]
+effort = "--effort {effort}"
 attach = "--add-dir {dir}"
 grove_prompts = true
 output = "claude-stream-json"
@@ -131,8 +138,10 @@ access_ask = "-c sandbox_mode=workspace-write"
 access_auto = "-c sandbox_mode=workspace-write -c approval_policy=on-request -c approvals_reviewer=auto_review"
 access_all = "--dangerously-bypass-approvals-and-sandbox"
 access_read = "-c sandbox_mode=read-only"
-models = []  # e.g. the ones `codex` lists under /model
+catalog = "codex"  # its models and their efforts: `codex debug models`
 model = "--model {model}"
+efforts = ["low", "medium", "high"]  # on its default model
+effort = "-c model_reasoning_effort={effort}"
 stdin_prompt = "-"
 
 [agents.opencode]
@@ -145,5 +154,6 @@ access_ask = ""
 access_auto = ""
 access_all = "--auto"
 access_read = "--agent plan"
-models = []  # provider/model ids, as `opencode models` lists them
+catalog = "opencode"  # its models and their variants: `opencode models --verbose`
 model = "--model {model}"
+effort = "--variant {effort}"  # a model's variants (low, high, max…) differ: pick the model first

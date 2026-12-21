@@ -68,8 +68,8 @@ The first time, grove asks which coding agent you use. After that:
 | Run / pause / stop the queue | **▶ Run** · **‖ Pause** · **■ Stop**, above the box | `r` `p` `x` |
 | Let the end tasks run | **Done adding**, above the box | |
 | Answer the agent | the box in the bottom right corner | `i` |
-| Its agent, model, and what it may do | the **✦ Claude Code · Auto ▾** button in the feature's header | `m` next model |
-| Talk to the feature's agent yourself | **Open Claude Code** (continues the queue's conversation) | `o` |
+| Its agent, model, effort, and what it may do | the **✦ Claude Code ▾** button in the feature's header | `m` next model |
+| Talk to the feature's agent yourself | **Open** beside it (continues the queue's conversation) | `o` |
 | A shell in the feature's folder | **$ Shell** | `t` |
 | The conversation, Changes, Preview, Files | the tabs on the right, there once they have something (**+** for the others) | `1` – `4` |
 | Show or hide the sidebar | the button at the top left; in a narrow window the sidebar lies over the page until you pick something | `b` |
@@ -274,6 +274,7 @@ Nothing changes until you apply it. That's on purpose: a default task runs comma
 `~/.config/grove/config.toml` is created on first run, with comments. It holds:
 
 - the agents: the commands for interactive use, for a first queued prompt, and for continuing one
+- their models and efforts (how hard it thinks), which a feature's **✦ agent ▾** button picks from. Claude Code's are a list (`models`, `efforts`). OpenCode's and Codex's come from the agent itself (`catalog`): grove asks `opencode models --verbose` and `codex debug models` for the models you have, and each model's efforts (OpenCode's variants). Until you pick, the agent uses its own.
 - where features' folders go (default `../<repo>.worktrees/<name>`), and the branch prefix
 - autostart (on by default: adding a task to an idle feature starts it), notifications, editor
 - `port` (7300): grove's page; previews use the next port
@@ -315,6 +316,7 @@ src/grove/
   runner.py       background queue runner (one detached process per feature)
   actions.py      making and removing features, and the queue's operations, independent of the page
   review.py       reviews: a pull request or branch in a folder of its own, read by the agent, never pushed
+  models.py       the models and efforts an agent offers: config.toml's list, or asked of OpenCode and Codex
   formatters.py   readable output for Claude's stream-json (its text marked as Markdown, its tool calls styled)
   recommend.py    ✨ the agent suggests default tasks and settings; you apply them
   ci.py           grove ci-wait

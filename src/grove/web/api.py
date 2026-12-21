@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import quote
 
-from .. import actions, alf, approvals, chats, compat, computer, config, git, recommend, review, runner, tools, update
+from .. import actions, alf, approvals, chats, compat, computer, config, git, models, recommend, review, runner, tools, update
 from ..config import ACCESS, DefaultTask, load_default_tasks, load_settings
 from ..store import DONE, FAILED, PENDING, RUNNING, Store, image_name, key_for
 from . import preview
@@ -184,6 +184,7 @@ class Grove:
         self.ctxs: dict[str, Ctx] = {}
         self._registry_sig: object = None
         self.notices: list[Notice] = []
+        self.catalogs = models.Catalogs()  # the models (and efforts) each agent's CLI offers
         self.own_ports = own_ports
         self.restart = restart
         self.asking: dict[str, Asking] = {}
@@ -271,7 +272,9 @@ class Grove:
         settings = self.settings()
         agents = [
             {"key": a.key, "label": a.label, "installed": config.agent_installed(a), "grove_prompts": a.grove_prompts,
-             "has_access": a.has_access, "models": a.models if "{model}" in a.model else []}
+             "has_access": a.has_access,
+             # what the agent menu offers to pick (GET models lists them)
+             "pick_model": "{model}" in a.model and bool(a.models or a.catalog), "pick_effort": "{effort}" in a.effort}
             for a in settings.agents.values()
         ]
         repos = []
@@ -385,6 +388,7 @@ class Grove:
             "grove_prompts": agent.grove_prompts,
             "access": runner.access_level(st, settings),
             "model": st.model if agent.model_argv(st.model) else "",
+            "effort": st.effort if agent.effort_argv(st.effort) else "",
             "session": st.session,
             "alive": alive,
             "running": alive and running is not None,
@@ -959,15 +963,38 @@ class Grove:
         threading.Timer(1.5, self.restart).start()
         return {}
 
+    def models_info(self, agent_key: str, refresh: bool = False) -> dict:
+        """The models an agent offers, and their efforts (asked of its CLI when it has a catalog)."""
+        agent = self.settings().agents.get(agent_key)
+        if agent is None:
+            raise Problem("grove doesn't know that agent.")
+        return self.catalogs.as_json(agent, refresh)
+
     def do_feature_model(self, body: dict) -> dict:
+        """The model the next prompts run on. An effort the new model doesn't have goes back to its own."""
         c, w = self._c_w(body)
         model = str(body.get("model", ""))
         st = c.store.load(w.path)
         agent = self.settings().agents.get(st.agent) or self.settings().agent(None)
-        if model and not agent.model_argv(model):
-            raise Problem(f"{agent.label} doesn't offer that model here (its models are in config.toml).")
+        offered, why = self.catalogs.get(agent)
+        if model and (not agent.model_argv(model) or not any(m.id == model for m in offered)):
+            raise Problem(f"{agent.label} doesn't offer that model here" + (f": {why}" if why else "."))
         with c.store.edit(w.path) as st:
             st.model = model
+            if st.effort and st.effort not in models.efforts_for(agent, offered, model):
+                st.effort = ""
+                return {"effort_reset": True}
+        return {}
+
+    def do_feature_effort(self, body: dict) -> dict:
+        c, w = self._c_w(body)
+        effort = str(body.get("effort", ""))
+        st = c.store.load(w.path)
+        agent = self.settings().agents.get(st.agent) or self.settings().agent(None)
+        if effort and effort not in models.efforts_for(agent, self.catalogs.get(agent)[0], st.model):
+            raise Problem(f"{st.model or agent.label + '’s default model'} has no effort “{effort}”.")
+        with c.store.edit(w.path) as st:
+            st.effort = effort
         return {}
 
     def do_feature_fresh(self, body: dict) -> dict:
@@ -1169,7 +1196,7 @@ class Grove:
                 elif body.get("queue") != "anyway":
                     return {"confirm_queue": True, "agent": agent.label}
             cmd = agent.resume if st.session else agent.interactive
-            argv = shlex.split(cmd) + agent.model_argv(st.model)
+            argv = shlex.split(cmd) + agent.model_argv(st.model) + agent.effort_argv(st.effort)
             argv += approvals.chat_args(c.repo.root, w.path) if agent.grove_prompts else []
             t = self.terms.open(key, argv, w.path, f"{agent.label} · {name}", "agent", c.id, key_for(w.path))
             return {"term": t.id}

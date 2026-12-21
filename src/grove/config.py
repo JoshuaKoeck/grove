@@ -51,15 +51,25 @@ class Agent:
     access: dict[str, str] = field(default_factory=dict)  # level -> what {access} becomes
     grove_prompts: bool = False  # Claude Code: its permission prompts and questions come to grove
     read_only: str = ""  # what {access} becomes to look without changing anything (✨ Recommend)
-    models: list[str] = field(default_factory=list)  # the choices a feature's Model toggle offers
+    models: list[str] = field(default_factory=list)  # the models a feature can pick
     model: str = ""  # how the agent's CLI takes one: "--model {model}"
+    catalog: str = ""  # "opencode" or "codex": the models (and their efforts) are asked of the CLI (models.py)
+    efforts: list[str] = field(default_factory=list)  # how hard it may think (with a catalog: per model)
+    effort: str = ""  # how the CLI takes one: "--effort {effort}"
     attach: str = ""  # lets it read a prompt's attached images: "--add-dir {dir}" ({dir}: the folder they're in)
 
     def model_argv(self, model: str) -> list[str]:
-        """The arguments for this model: none for the agent's own default, or a model it doesn't offer."""
-        if not model or model not in self.models or "{model}" not in self.model:
+        """The arguments for this model: none for the agent's own default, or a model it doesn't offer
+        (with a catalog, what the CLI listed when it was picked)."""
+        if not model or "{model}" not in self.model or (not self.catalog and model not in self.models):
             return []
-        return [model if p == "{model}" else p for p in shlex.split(self.model)]
+        return [p.replace("{model}", model) for p in shlex.split(self.model)]
+
+    def effort_argv(self, effort: str) -> list[str]:
+        """The arguments for this effort: none for the model's own."""
+        if not effort or "{effort}" not in self.effort or (not self.catalog and effort not in self.efforts):
+            return []
+        return [p.replace("{effort}", effort) for p in shlex.split(self.effort)]
 
     def attach_argv(self, folder: str) -> list[str]:
         """The arguments that let it read the attached images' folder (none: it reads where it likes)."""
@@ -204,12 +214,14 @@ OLD_DEFAULTS = {
     "claude": {
         "run": "claude -p {prompt} --permission-mode auto --output-format stream-json --verbose",
         "run_continue": "claude -p {prompt} --continue --permission-mode auto --output-format stream-json --verbose",
+        "models": ["opus", "sonnet", "haiku"],
     },
     "codex": {
         "run": "codex exec --sandbox workspace-write {prompt}",
         "run_continue": "codex exec resume --last -c sandbox_mode=workspace-write {prompt}",
+        "models": [],  # before grove asked codex (catalog)
     },
-    "opencode": {"run": "opencode run {prompt}", "run_continue": "opencode run --continue {prompt}"},
+    "opencode": {"run": "opencode run {prompt}", "run_continue": "opencode run --continue {prompt}", "models": []},
 }
 
 
@@ -363,6 +375,9 @@ def load_settings(user_config: bool = True) -> Settings:
             read_only=str(a.get("access_read", "")),
             models=[str(m) for m in a.get("models", []) if str(m).strip()],
             model=str(a.get("model", "")),
+            catalog=str(a.get("catalog", "")),
+            efforts=[str(e) for e in a.get("efforts", []) if str(e).strip()],
+            effort=str(a.get("effort", "")),
             attach=str(a.get("attach", "")),
         )
     if not agents:
